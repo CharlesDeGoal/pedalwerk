@@ -1000,14 +1000,14 @@ function autoReconnect(dev,label,setup,stillWanted){let n=0;
   setTimeout(tryIt,1000)}
 const onceListen=(ch,fn)=>{if(!ch._pwL){ch._pwL=1;ch.addEventListener('characteristicvaluechanged',fn)}};
 async function setupTrainer(dev){
-  const srv=await dev.gatt.connect(),fm=await srv.getPrimaryService('fitness_machine');
-  const data=await fm.getCharacteristic('indoor_bike_data');onceListen(data,e=>parseBike(e.target.value));await data.startNotifications();
-  const cp=await fm.getCharacteristic('fitness_machine_control_point');await cp.startNotifications();
+  const srv=await dev.gatt.connect(),fm=await srv.getPrimaryService(0x1826);
+  const data=await fm.getCharacteristic(0x2ad2);onceListen(data,e=>parseBike(e.target.value));await data.startNotifications();
+  const cp=await fm.getCharacteristic(0x2ad9);await cp.startNotifications();
   BT.cp=cp;BT.dev=dev;BT.mode=null;BT.sent=null;BT.simG=null;await cpWrite([0x00]);await cpWrite([0x07]);
   if(!P||!P.run)setSim(0);renderDev();if(P)render(true)}
 async function connectTrainer(){
   if(!navigator.bluetooth)return btHelp();
-  try{const dev=await navigator.bluetooth.requestDevice({filters:[{services:['fitness_machine']},{namePrefix:'KICKR'}],optionalServices:['fitness_machine']});
+  try{const dev=await navigator.bluetooth.requestDevice({filters:[{services:[0x1826]},{namePrefix:'KICKR'}],optionalServices:[0x1826]});
     dev._pwManual=false;
     if(!dev._pwD){dev._pwD=1;dev.addEventListener('gattserverdisconnected',()=>{if(BT.dev===dev){BT.dev=null;BT.cp=null;BT.mode=null}renderDev();
       if(dev._pwManual)return toast('Trainer getrennt');toast('Trainer-Verbindung weg – verbinde neu…',3000);autoReconnect(dev,'Trainer',setupTrainer,()=>!BT.dev)})}
@@ -1015,12 +1015,12 @@ async function connectTrainer(){
   }catch(e){if(e&&e.name==='NotFoundError')return toast('Abgebrochen');btHelp(e)}
 }
 async function setupHR(dev){
-  const ch=await(await(await dev.gatt.connect()).getPrimaryService('heart_rate')).getCharacteristic('heart_rate_measurement');
+  const ch=await(await(await dev.gatt.connect()).getPrimaryService(0x180d)).getCharacteristic(0x2a37);
   onceListen(ch,e=>{const v=e.target.value,f=v.getUint8(0);BT.hr=f&1?v.getUint16(1,true):v.getUint8(1);BT.hrLast=performance.now()});
   await ch.startNotifications();BT.hrDev=dev;renderDev()}
 async function connectHR(){
   if(!navigator.bluetooth)return btHelp();
-  try{const dev=await navigator.bluetooth.requestDevice({filters:[{services:['heart_rate']}]});
+  try{const dev=await navigator.bluetooth.requestDevice({filters:[{services:[0x180d]}]});
     dev._pwManual=false;
     if(!dev._pwD){dev._pwD=1;dev.addEventListener('gattserverdisconnected',()=>{if(BT.hrDev===dev)BT.hrDev=null;renderDev();
       if(dev._pwManual)return toast('Pulsgurt getrennt');toast('Pulsgurt weg – verbinde neu…',3000);autoReconnect(dev,'Pulsgurt',setupHR,()=>!BT.hrDev)})}
@@ -1061,7 +1061,7 @@ async function setupClick(dev){
   if(!CLK.devs.includes(dev))CLK.devs.push(dev);renderDev()}
 async function connectClick(){
   if(!navigator.bluetooth)return btHelp();
-  try{const dev=await navigator.bluetooth.requestDevice({filters:[{namePrefix:'Zwift'},{services:[ZW.svc]},{services:[0xfc82]},{manufacturerData:[{companyIdentifier:0x094a}]}],optionalServices:[ZW.svc,0xfc82,'battery_service']});
+  try{const dev=await navigator.bluetooth.requestDevice({filters:[{namePrefix:'Zwift'},{services:[ZW.svc]},{services:[0xfc82]},{manufacturerData:[{companyIdentifier:0x094a}]}],optionalServices:[ZW.svc,0xfc82,0x180f]});
     if(CLK.devs.includes(dev))return toast('Diese Click ist schon verbunden');
     toast('Verbinde Click…');dev._pwManual=false;await setupClick(dev);
     if(!dev._pwD){dev._pwD=1;dev.addEventListener('gattserverdisconnected',()=>{CLK.devs=CLK.devs.filter(d=>d!==dev);renderDev();
