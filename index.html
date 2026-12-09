@@ -240,6 +240,23 @@ label.lb{font-size:12px;color:var(--mut);display:block;margin-bottom:4px}
   .pl-top{padding:8px 12px}
   .pl-msg{min-height:22px;font-size:15px;margin-top:2px}
 }
+/* ---- 3D-Welt hinter dem Player ---- */
+#pl3dWrap{position:fixed;inset:0;z-index:0;display:none;pointer-events:none}
+#pl3dWrap canvas{width:100%!important;height:100%!important;display:block}
+#player.v3d #pl3dWrap{display:block}
+#player.v3d>*:not(#pl3dWrap){position:relative;z-index:1}
+#player.v3d{background:#cfe2f2}
+#player.v3d .pl-road,#player.v3d .pl-prof,#player.v3d .rp-ahead{display:none!important}
+#player.v3d .pl-main{justify-content:flex-start;min-height:0;flex:1 1 auto;padding-top:0}
+#player.v3d .pl-main>*{text-shadow:0 1px 2px rgba(0,0,0,.75),0 0 18px rgba(0,0,0,.45)}
+#player.v3d .pl-watt{font-size:clamp(46px,min(12vw,10vh),130px);text-shadow:0 2px 4px rgba(0,0,0,.7),0 0 30px rgba(0,0,0,.4)}
+#player.v3d .pl-act{font-size:clamp(32px,min(8vw,7vh),90px)}
+#player.v3d .pl-timer{font-size:clamp(28px,min(8vw,5.5vh),70px)}
+#player.v3d .pl-sub,#player.v3d .pl-next,#player.v3d .pl-watts .c span{color:#eef2f7}
+#player.v3d .pl-top{background:linear-gradient(180deg,rgba(20,24,31,.55),transparent)}
+#player.v3d .pl-tiles .tile,#player.v3d .pl-route{background:rgba(24,28,36,.62)}
+#player.v3d .pl-ctl button:not(.play){background:rgba(24,28,36,.65)}
+#player.v3dload::after{content:"🏔 3D-Welt wird gebaut …";position:fixed;left:50%;top:45%;transform:translate(-50%,-50%);z-index:2;background:rgba(24,28,36,.85);color:#fff;padding:12px 20px;border-radius:12px;font-weight:600}
 @media print{
   @page{margin:12mm}
   html,body{background:#fff!important;color:#111}
@@ -373,13 +390,14 @@ label.lb{font-size:12px;color:var(--mut);display:block;margin-bottom:4px}
 <div class="modal" id="mGen"><div class="sheet" id="genBody" role="dialog" aria-modal="true"></div></div>
 
 <!-- Player -->
-<div id="player">
+<div id="player"><div id="pl3dWrap"></div>
   <div class="pl-top">
     <button class="btn sm" id="plClose" aria-label="Player schließen" title="Schließen">✕</button>
     <div class="pl-name" id="plName"></div>
     <span class="wake" id="plWake" title="Bildschirmschoner / Ruhezustand während des Trainings blockiert"></span>
     <span class="xp" id="plXp">⭐ 0 XP</span>
     <button class="btn sm" id="plMode" style="display:none">ERG</button>
+    <button class="btn sm" id="pl3d" style="display:none" title="Ansicht wechseln: Karte · 3D · Ego">🏔 3D</button>
     <button class="btn sm" id="plVoice" aria-label="Sprachansagen" title="Sprachansagen an/aus">🔊</button>
     <button class="btn sm" id="plFull" aria-label="Vollbild" title="Vollbild">⛶</button>
   </div>
@@ -425,6 +443,7 @@ label.lb{font-size:12px;color:var(--mut);display:block;margin-bottom:4px}
 
 <script src="pedalwerk-native.js"></script>
 <script src="pedalwerk-sync.js"></script>
+<script src="pedalwerk-3d.js"></script>
 <script>
 /* ================= Basis ================= */
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
@@ -1169,7 +1188,7 @@ function startPlayer(w){
   $('#plRoute').style.display=route?'block':'none';
   if(route){const e=elevSVG(route,60);$('#plElev').setAttribute('viewBox',e.vb);$('#plElev').innerHTML=`<defs><clipPath id="plEclip"><rect id="plEdone" x="0" y="0" width="0" height="60"/></clipPath><linearGradient id="plEgr" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff8a3d"/><stop offset="1" stop-color="#ff6b2c" stop-opacity=".55"/></linearGradient></defs>${climbRects(route,60)}<path d="${e.d}" fill="#4d576a"/><path d="${e.d}" fill="url(#plEgr)" clip-path="url(#plEclip)"/><line id="plEcur" x1="0" x2="0" y1="0" y2="60" stroke="#fff" stroke-width="1.5" vector-effect="non-scaling-stroke" opacity=".8"/><line id="plEghost" x1="0" x2="0" y1="0" y2="60" stroke="#c8ced8" stroke-width="2" stroke-dasharray="3 3" vector-effect="non-scaling-stroke" style="display:none"/>`;$('#plRtot').textContent=de(route.dist/1000);routeProgInit(route,e)}
   P.climbs=route?findClimbs(route).map(c=>({...c})):null;$('#plClimb').innerHTML='';
-  $('#player').classList.add('on');document.body.style.overflow='hidden';$('#plPlay').textContent='▶';dropPlayerMap();if(route)drawPlayerMap(route);
+  $('#player').classList.add('on');document.body.style.overflow='hidden';$('#plPlay').textContent='▶';dropPlayerMap();if(route)drawPlayerMap(route);if(window.W3D)W3D.open(route);
   renderModeBtn();renderVoiceBtn();render(true);keepAwake();showMsg(BT.dev?'Tippe ▶ zum Starten':'Tippe ▶ zum Starten · Trainer verbinden über 🔗 Geräte');
 }
 /* --- Karte im Player (folgt deiner Position) und Anstiegs-Ansagen --- */
@@ -1291,6 +1310,7 @@ async function togglePlay(){
 }
 function jump(t){P.jumped=true;P.t=Math.max(0,Math.min(P.total-.01,t));if(P.route){const i=stepAt(P.t);if(onRoute(P.steps[i]))P.dist=routeDist(i,P.t);else if(P.steps[i].r0!=null)P.dist=P.steps[i].r0}P.evI=P.evs.findIndex(e=>e.at>P.t);if(P.evI<0)P.evI=P.evs.length;P.lastBeep=-1;render(true)}
 $('#plPlay').onclick=togglePlay;
+$('#pl3d').onclick=()=>window.W3D&&W3D.cycle();
 $('#plSkip').onclick=()=>{const i=stepAt(P.t);jump(i<P.steps.length-1?P.starts[i+1]:P.total-1)};
 $('#plBack').onclick=()=>{const i=stepAt(P.t);jump(P.t-P.starts[i]<3&&i>0?P.starts[i-1]:P.starts[i])};
 $('#plPlus').onclick=()=>{P.bias=Math.min(1.5,+(P.bias+.05).toFixed(2));P.idx=-2;render(true);toast(`Intensität ${Math.round(P.bias*100)} %`,1000)};
@@ -1305,7 +1325,7 @@ document.addEventListener('keydown',e=>{
   if(km&&P&&$('#player').classList.contains('on')&&!$('#mGen').classList.contains('on')&&!/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)){e.preventDefault();if(!e.repeat)doAction(km);return}
   // keine Player-Tasten, solange ein Dialog offen ist (sonst startet z. B. Leertaste das Training hinter dem Abschluss-Dialog weiter)
   if(!P||!$('#player').classList.contains('on')||$('#mGen').classList.contains('on')||/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName))return;if(e.code==='Space'){e.preventDefault();togglePlay()}if(e.key==='ArrowRight')$('#plSkip').click();if(e.key==='ArrowLeft')$('#plBack').click();if(e.key==='ArrowUp')$('#plPlus').click();if(e.key==='ArrowDown')$('#plMinus').click();if(e.key==='+'||e.code==='NumpadAdd'||e.key==='w'){e.preventDefault();shift(1)}if(e.key==='-'||e.code==='NumpadSubtract'||e.key==='s'){e.preventDefault();shift(-1)}});
-function closePlayer(){try{speechSynthesis.cancel()}catch(e){}dropPlayerMap();if(P){clearInterval(P.timer);P.run=false}if(BT.cp)setSim(0);releaseAwake();try{document.fullscreenElement&&document.exitFullscreen()}catch(e){}$('#player').classList.remove('on');document.body.style.overflow='';P=null;planKey=null}
+function closePlayer(){try{speechSynthesis.cancel()}catch(e){}dropPlayerMap();if(window.W3D)W3D.close();if(P){clearInterval(P.timer);P.run=false}if(BT.cp)setSim(0);releaseAwake();try{document.fullscreenElement&&document.exitFullscreen()}catch(e){}$('#player').classList.remove('on');document.body.style.overflow='';P=null;planKey=null}
 function finish(full){
   if(P.run)togglePlay();const L=liveStats();if(!L){closePlayer();return}
   const rampFtp=P.w.id==='ramp-test'&&L.best60?Math.round(L.best60*.75):0;let rpe=0;
