@@ -552,8 +552,8 @@
     const lane = 1.3, me = Object.assign({}, placeRider(w, w.me, w.d, lane)), spd = w.v;
     w.crank += ((typeof fresh === 'function' && fresh() && BT.cad) ? BT.cad : running && spd > .5 ? 82 : 0) / 60 * Math.PI * 2 * dt; w.me.pose(w.crank);
     w.me.wheels.forEach(x => x.rotation.x += spd / .34 * dt);
-    // Geist (Bestfahrt)
-    const gh = P.ghost && P.recSec != null ? P.ghost[Math.min(P.recSec, P.ghost.length - 1)] : null;
+    // Geist (Bestfahrt oder letzte Fahrt) – nur im Streckenmodus; im ERG ist die Position vorgegeben
+    const gh = P.ghost && P.recSec != null && typeof BT !== 'undefined' && BT.ctl === 'sim' ? P.ghost[Math.min(P.recSec, P.ghost.length - 1)] : null;
     w.gh.g.visible = gh != null && Math.abs(gh - w.d) < 400;
     if (w.gh.g.visible) { w.ghD = w.ghD == null ? gh : w.ghD + (gh - w.ghD) * Math.min(1, dt * 2); placeRider(w, w.gh, w.ghD, .35); w.ghCrank += (running ? 85 : 0) / 60 * 6.283 * dt; w.gh.pose(w.ghCrank); }
     // Gelände nachziehen

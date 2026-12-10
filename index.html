@@ -116,6 +116,7 @@ label.lb{font-size:12px;color:var(--mut);display:block;margin-bottom:4px}
 .pl-watt{font-family:var(--cond);font-weight:800;font-size:clamp(64px,min(22vw,18vh),200px);line-height:.95}
 .pl-act{font-family:var(--cond);font-weight:800;font-size:clamp(40px,min(12vw,10vh),120px);line-height:.95}
 .pl-sub{font-size:16px;color:var(--mut)}
+.pl-ghost{min-height:22px;font-size:16px;font-weight:600;color:#d7dbe3;margin-top:4px}.pl-ghost b{font-family:var(--cond);font-size:20px}
 .pl-gear{display:none;align-items:center;gap:14px;margin-top:8px}
 .pl-gear button{width:58px;height:58px;border-radius:50%;border:1px solid var(--line);background:var(--panel2);font-size:30px;font-weight:700;cursor:pointer;line-height:1}
 .pl-gear>div{display:flex;flex-direction:column;align-items:center;min-width:86px}
@@ -407,6 +408,7 @@ label.lb{font-size:12px;color:var(--mut);display:block;margin-bottom:4px}
     <span class="xp" id="plXp">⭐ 0 XP</span>
     <button class="btn sm" id="plMode" style="display:none">ERG</button>
     <button class="btn sm" id="pl3d" style="display:none" title="Ansicht wechseln: Karte · 3D · Ego">🏔 3D</button>
+    <button class="btn sm" id="plGhostBtn" style="display:none" title="Ghost: Bestfahrt · letzte Fahrt · aus">👻 Best</button>
     <button class="btn sm" id="plVoice" aria-label="Sprachansagen" title="Sprachansagen an/aus">🔊</button>
     <button class="btn sm" id="plFull" aria-label="Vollbild" title="Vollbild">⛶</button>
   </div>
@@ -426,6 +428,7 @@ label.lb{font-size:12px;color:var(--mut);display:block;margin-bottom:4px}
       <div class="c" id="plActBox" style="display:none"><span>Ist</span><div class="pl-act" id="plAct">–</div></div>
     </div>
     <div class="pl-sub" id="plSub"></div>
+    <div class="pl-ghost" id="plGhostW" style="display:none"></div>
     <div class="pl-gear" id="plGearBox"><button id="gDn" title="Leichter (−)">−</button><div><span>Gang</span><b id="plGear">12</b><div class="bar" id="plGearBar"></div></div><button id="gUp" title="Schwerer (+)">+</button></div>
     <div class="pl-timer" id="plTimer">0:00</div>
     <div class="blkbar"><i id="plBlk"></i></div>
@@ -1192,7 +1195,7 @@ function startPlayer(w){
   const starts=[];let acc=0;steps.forEach(s=>{starts.push(acc);acc+=s.d});
   const evs=[];steps.forEach((s,i)=>(s.texts||[]).forEach(t=>evs.push({at:starts[i]+t.o,m:t.m})));evs.sort((a,b)=>a.at-b.at);
   const route=w.route?getRoute(w.route):null;
-  P={w,steps,starts,total:acc,t:0,run:false,bias:1,idx:-1,last:0,evs,evI:0,lastBeep:-1,timer:null,msgT:0,rec:[],recSec:0,route,startTs:null,real:0,dist:0,gp:null,ivs:0,ivDone:0,inT:0,prLive:{},bests:allTimeBests(),ghost:route?pickGhost(route):null};
+  P={w,steps,starts,total:acc,t:0,run:false,bias:1,idx:-1,last:0,evs,evI:0,lastBeep:-1,timer:null,msgT:0,rec:[],recSec:0,route,startTs:null,real:0,dist:0,gp:null,ivs:0,ivDone:0,inT:0,prLive:{},bests:allTimeBests(),ghost:null,gw:null};setupGhost();
   P.ivTot=steps.filter(x=>!x.free&&(x.p0+x.p1)/2>=.85&&x.d>=20).length;
   BT.ctl=route&&S.routeCtl==='sim'?'sim':'erg';
   $('#plName').textContent=w.name;$('#plKjU').textContent=w.kcal?`/ ${w.kcal} kcal`:'kJ';setProf($('#plProf'),steps,70,true);
@@ -1295,7 +1298,8 @@ function render(force){
   if(P.route){climbHooks();updPlayerMap()}
   if(P.route){const rd=P.dist;$('#plGrade').textContent=de(BT.ctl==='sim'&&onRoute(s)?gradeAt(P.route,rd):(s.g??0))+' %';$('#plRkm').textContent=de(rd/1000);const ex=rd/P.route.dist*1000;
     const gh=P.ghost&&BT.ctl==='sim'&&BT.dev?P.ghost[Math.min(P.recSec,P.ghost.length-1)]:null;$('#plGhost').style.display=gh!=null?'':'none';$('#plEghost').style.display=gh!=null?'':'none';
-    if(gh!=null){const df=Math.round(rd-gh);$('#plGhost').innerHTML=`👻 Bestfahrt: <b style="font-size:16px;color:${df>=0?'var(--ok)':'#ff8a5c'}">${df>=0?'+':''}${df} m</b> ${df>=0?'voraus':'zurück'}`;const gx=gh/P.route.dist*1000;$('#plEghost').setAttribute('x1',gx);$('#plEghost').setAttribute('x2',gx)}$('#plEcur').setAttribute('x1',ex);$('#plEcur').setAttribute('x2',ex);$('#plEdone').setAttribute('width',ex);$('#plRghost').style.display=gh!=null?'block':'none';if(gh!=null)$('#plRghost').style.left=(gh/P.route.dist*100).toFixed(2)+'%';routeProgUpd(rd)}
+    if(gh!=null){const df=Math.round(rd-gh);$('#plGhost').innerHTML=`👻 ${ghostTag()}: <b style="font-size:16px;color:${df>=0?'var(--ok)':'#ff8a5c'}">${df>=0?'+':''}${df} m</b> ${df>=0?'voraus':'zurück'}`;const gx=gh/P.route.dist*1000;$('#plEghost').setAttribute('x1',gx);$('#plEghost').setAttribute('x2',gx)}$('#plEcur').setAttribute('x1',ex);$('#plEcur').setAttribute('x2',ex);$('#plEdone').setAttribute('width',ex);$('#plRghost').style.display=gh!=null?'block':'none';if(gh!=null)$('#plRghost').style.left=(gh/P.route.dist*100).toFixed(2)+'%';routeProgUpd(rd)}
+  renderGhostW(s);
   const rs=Math.ceil(rem);if(P.run&&rs===10&&s.d>=30&&P.said10!==i){P.said10=i;const n=P.steps[i+1];say(n?`Noch 10 Sekunden, dann ${blockWords(n)}`:'Noch 10 Sekunden, dann geschafft')}
   if(P.run&&rs<=3&&rs>=1&&rs!==P.lastBeep){P.lastBeep=rs;beep(660,.1)}if(rs>3)P.lastBeep=-1;
   while(P.evI<P.evs.length&&P.evs[P.evI].at<=t){if(P.run){showMsg(P.evs[P.evI].m);say(P.evs[P.evI].m.replace(/\p{Extended_Pictographic}/gu,''))}P.evI++}
@@ -1344,7 +1348,7 @@ function finish(full){
   const xpNow=xpOf({dur:L.ps.length,tss:L.tss,full,ivs:P.ivs,prs:L.meas?[60,300,1200].filter(d=>P.bests[d]>0&&bestAvg(L.ps,d)>P.bests[d]).length:0});
   openGen(`<div class="row" style="justify-content:space-between"><h2 style="margin:0">${full?'🏁 Geschafft!':'Training beenden?'}</h2><span class="xp" style="font-size:20px">⭐ +${xpNow} XP</span></div>${P.ivTot?`<p class="mut" style="margin:6px 0 10px">${P.ivDone} von ${P.ivTot} harten Intervallen geschafft${P.ivDone===P.ivTot?' – alle! 💪':''}.</p>`:'<div style="height:10px"></div>'}
    <div class="stats"><div class="stat"><div class="v">${fmt(L.ps.length)}</div><div class="l">Zeit</div></div><div class="stat"><div class="v">${L.avg}</div><div class="l">Ø Watt</div></div><div class="stat"><div class="v">${L.np}</div><div class="l">NP</div></div><div class="stat"><div class="v">${L.tss}</div><div class="l">TSS</div></div><div class="stat"><div class="v">${L.kj}</div><div class="l">kJ</div></div>${L.hr?`<div class="stat"><div class="v">${L.hr}</div><div class="l">Ø Puls (max ${L.hrMax})</div></div>`:''}${L.cad?`<div class="stat"><div class="v">${L.cad}</div><div class="l">Ø Kadenz</div></div>`:''}</div>
-   ${L.meas?'':'<p class="mut" style="font-size:13px;margin-top:-4px">Kein Trainer verbunden – Werte sind die Sollwerte des Workouts.</p>'}
+   ${ghostSummary(L,full)}${L.meas?'':'<p class="mut" style="font-size:13px;margin-top:-4px">Kein Trainer verbunden – Werte sind die Sollwerte des Workouts.</p>'}
    ${rampFtp?`<div class="panel" style="border-color:var(--acc)"><b>Beste Minute ${L.best60} W → FTP ${rampFtp} W</b> <span class="mut">(${rampFtp>=S.ftp?'+':''}${rampFtp-S.ftp} W)</span><div class="row" style="margin-top:8px"><button class="btn pri sm" id="fFtp">Als FTP übernehmen</button></div></div>`:''}
    <label class="lb">Wie hart war's? (RPE 1–10)</label><div class="rpe" id="rpeRow">${Array.from({length:10},(_,i)=>`<button data-r="${i+1}">${i+1}</button>`).join('')}</div>
    <label class="lb">Notiz</label><input class="f" id="fNote" placeholder="z. B. Beine schwer">
@@ -1672,6 +1676,41 @@ function renderProgress(){
 }
 /* --- während der Fahrt --- */
 function allTimeBests(){const all=getStreams(),ids=new Set(S.log.filter(l=>l.src!=='Soll'&&!l.manual).map(l=>l.id)),o={60:0,300:0,1200:0};for(const k in all)if(ids.has(k))for(const d in o)o[d]=Math.max(o[d],bestAvg(all[k].p,+d));return o}
+/* ================= Ghost: frühere Fahrt derselben Route bzw. desselben Workouts ================= */
+// Route im Modus „Strecke/Steigung“: Ghost fährt als Position mit (Meter voraus/zurück, 3D-Fahrer).
+// Workout im ERG: Watt sind festgelegt, also wird der Puls verglichen (weniger Puls bei gleicher Leistung = fitter).
+// Workout mit Schalten / Free Ride / Vollgas: du bestimmst die Leistung, also wird die geleistete Arbeit (kJ) verglichen.
+function ghostTag(){const l=P&&(P.ghostL||(P.gw&&P.gw.l));const d=l?new Date(l.date):null;return`${S.ghostSrc==='last'?'Letzte Fahrt':'Bestfahrt'}${d?` ${d.getDate()}.${d.getMonth()+1}.`:''}`}
+function setupGhost(){if(!P)return;P.ghost=null;P.ghostL=null;P.gw=null;const src=S.ghostSrc||'best',btn=$('#plGhostBtn');
+  const all=getStreams(),ok=l=>l.src!=='Soll'&&!l.manual&&all[l.id]&&all[l.id].p&&all[l.id].p.length>60;
+  const rc=P.route?S.log.filter(l=>ok(l)&&l.route===P.route.id&&all[l.id].rd&&all[l.id].rd.length>60):[];
+  const wc=S.log.filter(l=>ok(l)&&l.wid&&l.wid===P.w.id);
+  btn.style.display=rc.length||wc.length?'':'none';btn.textContent=src==='off'?'👻 aus':src==='last'?'👻 Letzte':'👻 Best';
+  if(src==='off')return;
+  const pick=(c,score)=>{if(!c.length)return null;if(src==='last')return c.reduce((a,b)=>b.date>a.date?b:a);const f=c.filter(l=>l.full!==false),cc=f.length?f:c;return cc.reduce((a,b)=>score(b)>score(a)?b:a)};
+  const r=pick(rc,l=>{const rd=all[l.id].rd;return(rd[rd.length-1]||0)/rd.length});
+  if(r){P.ghost=all[r.id].rd;P.ghostL=r}
+  const g=pick(wc,l=>(l.kj||0)/(l.dur||1));
+  if(g){const st=all[g.id],cum=[];let a=0;st.p.forEach(x=>{a+=x||0;cum.push(a/1000)});P.gw={l:g,p:st.p,hr:st.hr||[],cum}}}
+function avgWin(a,i,n){let s=0,k=0;for(let j=Math.max(0,i-n+1);j<=i&&j<a.length;j++)if(a[j]!=null&&a[j]>0){s+=a[j];k++}return k?s/k:null}
+function renderGhostW(s){const el=$('#plGhostW'),g=P.gw;if(!el)return;
+  const routeRace=P.route&&P.ghost&&BT.ctl==='sim'&&BT.dev;
+  if(!g||routeRace||!fresh()||!P.rec.length){el.style.display='none';return}
+  const i=Math.min(P.recSec-1,g.p.length-1),tag=ghostTag();let h;
+  if(i<0){el.style.display='none';return}
+  if(gearMode(s)){let me=0;for(const r of P.rec)me+=r[0]||0;me/=1000;const df=me-g.cum[i],pm=avgWin(P.rec.map(r=>r[0]),P.rec.length-1,30),pg=avgWin(g.p,i,30);
+    h=`👻 ${tag}: <b style="color:${df>=0?'var(--ok)':'#ff8a5c'}">${df>=0?'+':'−'}${de(Math.abs(df))} kJ</b> ${df>=0?'voraus':'zurück'}${pm&&pg?` <span class="mut">· 30 s: ${Math.round(pm)} W, Ghost ${Math.round(pg)} W</span>`:''}`}
+  else{const hm=avgWin(P.rec.map(r=>r[1]),P.rec.length-1,30),hg=avgWin(g.hr,i,30);
+    if(hm==null||hg==null){el.style.display='none';return}
+    const df=Math.round(hm-hg);h=`👻 ${tag}: Puls <b style="color:${df<=0?'var(--ok)':'#ff8a5c'}">${df>0?'+':df<0?'−':'±'}${Math.abs(df)} bpm</b> <span class="mut">(${Math.round(hm)} statt ${Math.round(hg)} bei gleicher Leistung)</span>`}
+  el.innerHTML=h;el.style.display=''}
+function ghostSummary(L,full){if(!P||!L||!L.meas)return'';const parts=[],sg=(v,u,d=0)=>`${v>0?'+':v<0?'−':'±'}${d?de(Math.abs(v),d):Math.abs(v)}${u}`;let l=null;
+  if(P.route&&P.ghostL&&full&&P.ghostL.full!==false&&BT.ctl==='sim'){l=P.ghostL;const dt=L.ps.length-l.dur;parts.push(`Zeit <b style="color:${dt<=0?'var(--ok)':'#ff8a5c'}">${dt<0?'−':'+'}${fmt(Math.abs(dt))}</b>`)}
+  if(P.gw){l=l||P.gw.l;const g=P.gw.l;parts.push(`Arbeit ${sg(L.kj-(g.kj||0),' kJ')}`);if(L.hr&&g.hr){const dh=L.hr-g.hr;parts.push(`Ø Puls <b style="color:${dh<=0?'var(--ok)':'#ff8a5c'}">${sg(dh,' bpm')}</b>`)}}
+  if(!parts.length)return'';const d=new Date(l.date);
+  return`<p class="mut" style="margin:-2px 0 10px">👻 Gegenüber ${S.ghostSrc==='last'?'letzter Fahrt':'Bestfahrt'} vom ${d.getDate()}.${d.getMonth()+1}.: ${parts.join(' · ')}</p>`}
+$('#plGhostBtn').onclick=()=>{const o=['best','last','off'];S.ghostSrc=o[(o.indexOf(S.ghostSrc||'best')+1)%3];save();if(P){setupGhost();render(true)}
+  toast(S.ghostSrc==='off'?'Ghost aus':S.ghostSrc==='last'?'👻 Ghost: letzte Fahrt':'👻 Ghost: Bestfahrt',1400)};
 function pickGhost(route){const all=getStreams();let best=null,sp=0;S.log.filter(l=>l.route===route.id&&l.src!=='Soll').forEach(l=>{const st=all[l.id];if(st&&st.rd&&st.rd.length>60){const v=(st.rd[st.rd.length-1]||0)/st.rd.length;if(v>sp){sp=v;best=st.rd}}});return best}
 function rideHooks(i){ // bei jedem render
   if(P.lastI!=null&&i===P.lastI+1&&!P.jumped&&P.run){const ps=P.steps[P.lastI];if(!ps.free&&(ps.p0+ps.p1)/2>=.85&&ps.d>=20){P.ivs++;P.ivDone++;showMsg(`✅ Intervall geschafft! ${P.ivDone}/${P.ivTot} · +15 XP`);beep(1568,.08,.18)}}
