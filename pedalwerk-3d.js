@@ -308,7 +308,7 @@
     // Straße + Bankett
     addRibbon(w, 8.6, .02, null, 6, new T.MeshStandardMaterial({ map: texGravel(), roughness: 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 })).material.map.repeat.set(2, 1);
     addRibbon(w, 6, .07, texAsphalt(), 12);
-    addArch(w, 4, 'START', '#ff6b2c'); addArch(w, w.pa.len - 4, 'ZIEL', '#22a05a');
+    addArch(w, Math.min(18, w.pa.len / 2), 'START', '#ff6b2c'); addArch(w, w.pa.len - 4, 'ZIEL', '#22a05a');
     (typeof findClimbs === 'function' ? findClimbs(r) : []).forEach(c => { addArch(w, c.d0, '⛰ ' + c.cat.n, '#c0392b'); addArch(w, c.d1, 'GIPFEL', '#2b6cb0'); });
     addKmPosts(w);
     // Gelände (wandert mit)

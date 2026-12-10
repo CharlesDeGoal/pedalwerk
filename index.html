@@ -256,6 +256,15 @@ label.lb{font-size:12px;color:var(--mut);display:block;margin-bottom:4px}
 #player.v3d .pl-top{background:linear-gradient(180deg,rgba(20,24,31,.55),transparent)}
 #player.v3d .pl-tiles .tile,#player.v3d .pl-route{background:rgba(24,28,36,.62)}
 #player.v3d .pl-ctl button:not(.play){background:rgba(24,28,36,.65)}
+#player.v3d .pl-route{margin:0 12px 4px;padding:5px 10px}
+#player.v3d .pl-route .row{font-size:12px}#player.v3d .pl-route b{font-size:16px}
+#player.v3d .rp-top{margin:2px 0 0;font-size:12px}#player.v3d .rp-pct{font-size:17px}
+#player.v3d #plMap{width:22%;min-width:150px;min-height:0;height:64px}
+#player.v3d .pl-route #plElev{height:30px}
+#player.v3d .pl-ctl{padding:4px 16px max(8px,env(safe-area-inset-bottom));gap:8px}
+#player.v3d .pl-ctl button{width:44px;height:44px;font-size:17px}
+#player.v3d .pl-ctl button.play{width:56px;height:56px;font-size:22px}
+#player.v3d .pl-ctl .bias{width:auto;padding:0 10px;font-size:13px}
 #player.v3dload::after{content:"🏔 3D-Welt wird gebaut …";position:fixed;left:50%;top:45%;transform:translate(-50%,-50%);z-index:2;background:rgba(24,28,36,.85);color:#fff;padding:12px 20px;border-radius:12px;font-weight:600}
 @media print{
   @page{margin:12mm}
@@ -897,13 +906,15 @@ const STYLES={locker:{n:'Locker',b:.58},ausdauer:{n:'Ausdauer',b:.66},tempo:{n:'
 function routeWorkout(r,style='ausdauer',wucd=true){
   const base=STYLES[style].b,L=r.dist>80000?400:200,segs=[];
   const pOf=g=>g>=0?Math.min(1.12,base+.045*g):Math.max(.42,base+.05*g);
-  let raw=[];for(let d=0;d<r.dist;d+=L){const d1=Math.min(r.dist,d+L);if(d1-d<20)break;let g=(eleAt(r,d1)-eleAt(r,d))/(d1-d)*100;g=Math.max(-15,Math.min(15,g));raw.push({d0:d,d1,g,p:pOf(g)})}
+  // Warm-up/Cool-down rollen auf der Strecke mit (Anfang/Ende), statt im Stand
+  const wuD=wucd?Math.min(r.dist*.2,speedAt(.6*S.ftp,0)*m(5)):0,cdD=wucd?Math.min(r.dist*.15,speedAt(.52*S.ftp,0)*m(5)):0,rEnd=r.dist-cdD;
+  let raw=[];for(let d=wuD;d<rEnd;d+=L){const d1=Math.min(rEnd,d+L);if(d1-d<20)break;let g=(eleAt(r,d1)-eleAt(r,d))/(d1-d)*100;g=Math.max(-15,Math.min(15,g));raw.push({d0:d,d1,g,p:pOf(g)})}
   // ähnliche Abschnitte zusammenfassen
   const merged=[];for(const s of raw){const l=merged[merged.length-1];if(l&&Math.abs(l.p-s.p)<.03&&Math.abs(l.g-s.g)<1.2&&s.d1-l.d0<3000){const a=l.d1-l.d0,b=s.d1-s.d0;l.g=(l.g*a+s.g*b)/(a+b);l.p=(l.p*a+s.p*b)/(a+b);l.d1=s.d1}else merged.push({...s})}
-  if(wucd)segs.push({...WU(5,.45,base),r0:0,r1:0});
+  if(wucd)segs.push({...WU(5,.45,base),r0:0,r1:wuD});
   for(const s of merged){const v=speedAt(s.p*S.ftp,s.g),dur=Math.max(5,Math.round((s.d1-s.d0)/v));
     segs.push({t:'steady',d:dur,p:+s.p.toFixed(3),g:+s.g.toFixed(1),r0:s.d0,r1:s.d1,texts:[]})}
-  if(wucd)segs.push({...CD(5,base,.4),r0:r.dist,r1:r.dist});
+  if(wucd)segs.push({...CD(5,base,.4),r0:rEnd,r1:r.dist});
   return{id:'route:'+r.id,name:r.name,cat:'Route',desc:`${STYLES[style].n} · ${de(r.dist/1000)} km · ${r.up} Hm`,segs,route:r.id};
 }
 const getRoute=id=>ROUTES.find(r=>r.id===id);
