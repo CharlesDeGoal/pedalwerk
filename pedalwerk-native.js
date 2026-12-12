@@ -111,11 +111,11 @@
     if (document.getElementById('pwBtCss')) return;
     const st = document.createElement('style'); st.id = 'pwBtCss';
     st.textContent = `#pwBt{position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;font-family:inherit}
-      #pwBt .b{background:#232a35;color:#e6ebf2;border:1px solid #3a4352;border-radius:16px;padding:20px 22px;width:min(440px,92vw);box-shadow:0 20px 60px rgba(0,0,0,.5)}
-      #pwBt h3{margin:0 0 4px;font-size:18px} #pwBt .m{color:#9aa4b2;font-size:13px;margin-bottom:12px}
-      #pwBt ul{list-style:none;margin:0;padding:0;max-height:300px;overflow:auto} #pwBt li{display:flex;justify-content:space-between;align-items:center;padding:11px 12px;border:1px solid #3a4352;border-radius:10px;margin-bottom:6px;cursor:pointer}
-      #pwBt li:hover{border-color:#ff6b2c;background:#2b323e} #pwBt li small{color:#9aa4b2} #pwBt .sp{display:inline-block;width:14px;height:14px;border:2px solid #ff6b2c;border-right-color:transparent;border-radius:50%;animation:pwsp 1s linear infinite;vertical-align:-2px;margin-right:6px}
-      @keyframes pwsp{to{transform:rotate(360deg)}} #pwBt button{margin-top:10px;background:transparent;color:#e6ebf2;border:1px solid #3a4352;border-radius:9px;padding:8px 14px;font:inherit;cursor:pointer}`;
+      #pwBt .b{background:#fff;color:#10283a;border:1px solid #dbe4ea;border-radius:16px;padding:20px 22px;width:min(440px,92vw);box-shadow:0 20px 60px rgba(16,40,58,.25)}
+      #pwBt h3{margin:0 0 4px;font-size:18px} #pwBt .m{color:#546a7a;font-size:13px;margin-bottom:12px}
+      #pwBt ul{list-style:none;margin:0;padding:0;max-height:300px;overflow:auto} #pwBt li{display:flex;justify-content:space-between;align-items:center;padding:11px 12px;border:1px solid #dbe4ea;border-radius:10px;margin-bottom:6px;cursor:pointer}
+      #pwBt li:hover{border-color:#ff6b2c;background:#fff0e8} #pwBt li small{color:#546a7a} #pwBt .sp{display:inline-block;width:14px;height:14px;border:2px solid #ff6b2c;border-right-color:transparent;border-radius:50%;animation:pwsp 1s linear infinite;vertical-align:-2px;margin-right:6px}
+      @keyframes pwsp{to{transform:rotate(360deg)}} #pwBt button{margin-top:10px;background:transparent;color:#10283a;border:1px solid #dbe4ea;border-radius:9px;padding:8px 14px;font:inherit;cursor:pointer}`;
     document.head.appendChild(st);
   }
   navigator.bluetooth = {

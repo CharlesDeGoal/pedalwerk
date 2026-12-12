@@ -5,8 +5,8 @@
 // Three.js (r128) wird beim ersten Öffnen vom CDN geladen – wie Leaflet für die Karte.
 (function () {
   const CDN = 'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js';
-  const MODES = ['off', 'chase', 'ego'];
-  const LABEL = { off: '🗺 Karte', chase: '🏔 3D', ego: '👀 Ego' };
+  const MODES = ['off', 'chase', 'drone', 'ego'];
+  const LABEL = { off: '🗺 Karte', chase: '🏔 3D', drone: '🚁 Weit', ego: '👀 Ego' };
   let T = null, LP = null;          // THREE, Lade-Promise
   let W = null;                     // aktuelle Welt
 
@@ -198,24 +198,27 @@
   }
   function treeGeos() {
     const fir = merge([
-      { geo: new T.CylinderGeometry(.18, .28, 2.2, 8), color: '#5a3f2a', m: M4(0, 1.1, 0), grad: [.6, 1] },
-      { geo: new T.ConeGeometry(2.6, 4.2, 16, 1, true), color: '#2c5a32', m: M4(0, 3.6, 0), grad: [.45, 1] },
-      { geo: new T.ConeGeometry(2.0, 3.6, 16, 1, true), color: '#33683a', m: M4(0, 5.6, 0, 1, 1, 1, .4), grad: [.5, 1.05] },
-      { geo: new T.ConeGeometry(1.3, 3.0, 16), color: '#3b7442', m: M4(0, 7.5, 0, 1, 1, 1, .9), grad: [.55, 1.15] }]);
+      { geo: new T.CylinderGeometry(.18, .28, 2.2, 8), color: '#7a5a40', lin: 1, m: M4(0, 1.1, 0), grad: [.6, 1] },
+      { geo: new T.ConeGeometry(2.6, 4.2, 16, 1, true), color: '#3f7f45', lin: 1, m: M4(0, 3.6, 0), grad: [.45, 1] },
+      { geo: new T.ConeGeometry(2.0, 3.6, 16, 1, true), color: '#4a9150', lin: 1, m: M4(0, 5.6, 0, 1, 1, 1, .4), grad: [.5, 1.05] },
+      { geo: new T.ConeGeometry(1.3, 3.0, 16), color: '#57a35b', lin: 1, m: M4(0, 7.5, 0, 1, 1, 1, .9), grad: [.55, 1.15] }]);
     const leaf = merge([
-      { geo: new T.CylinderGeometry(.2, .32, 3.2, 8), color: '#5e4630', m: M4(0, 1.6, 0), grad: [.6, 1] },
-      { geo: jitter(new T.IcosahedronGeometry(2.6, 3), .35, 3), color: '#4b7d33', m: M4(0, 4.6, 0, 1, .85, 1), grad: [.5, 1.1] },
-      { geo: jitter(new T.IcosahedronGeometry(1.9, 2), .35, 7), color: '#5a8c3a', m: M4(1.2, 5.6, .5), grad: [.6, 1.15] },
-      { geo: jitter(new T.IcosahedronGeometry(1.7, 2), .35, 11), color: '#447530', m: M4(-1.1, 5.2, -.6), grad: [.55, 1.1] }]);
-    const bush = merge([{ geo: jitter(new T.IcosahedronGeometry(1, 2), .4, 5), color: '#4f7f36', m: M4(0, .5, 0, 1.2, .8, 1.2), grad: [.55, 1.1] }]);
-    const rock = merge([{ geo: jitter(new T.DodecahedronGeometry(1, 0), .45, 2), color: '#8a8a84', m: M4(0, .3, 0, 1.3, .7, 1) }]);
-    return { fir, leaf, bush, rock };
+      { geo: new T.CylinderGeometry(.2, .32, 3.2, 8), color: '#80634a', lin: 1, m: M4(0, 1.6, 0), grad: [.6, 1] },
+      { geo: jitter(new T.IcosahedronGeometry(2.6, 3), .35, 3), color: '#6aa83f', lin: 1, m: M4(0, 4.6, 0, 1, .85, 1), grad: [.5, 1.1] },
+      { geo: jitter(new T.IcosahedronGeometry(1.9, 2), .35, 7), color: '#7dbb4b', lin: 1, m: M4(1.2, 5.6, .5), grad: [.6, 1.15] },
+      { geo: jitter(new T.IcosahedronGeometry(1.7, 2), .35, 11), color: '#5f9c3a', lin: 1, m: M4(-1.1, 5.2, -.6), grad: [.55, 1.1] }]);
+    const bush = merge([{ geo: jitter(new T.IcosahedronGeometry(1, 2), .4, 5), color: '#6fa844', lin: 1, m: M4(0, .5, 0, 1.2, .8, 1.2), grad: [.55, 1.1] }]);
+    const rock = merge([{ geo: jitter(new T.DodecahedronGeometry(1, 0), .45, 2), color: '#a5a59e', lin: 1, m: M4(0, .3, 0, 1.3, .7, 1) }]);
+    // Ferne: wenige Dreiecke, kein Schattenwurf – hält die Bildrate auf dem iPad hoch
+    const firL = merge([{ geo: new T.ConeGeometry(2.4, 7.4, 6, 1, true), color: '#4a9150', lin: 1, m: M4(0, 5.3, 0), grad: [.45, 1.1] }]);
+    const leafL = merge([{ geo: new T.CylinderGeometry(.22, .32, 3, 4, 1, true), color: '#80634a', lin: 1, m: M4(0, 1.5, 0) }, { geo: jitter(new T.IcosahedronGeometry(2.9, 1), .3, 3), color: '#6aa83f', lin: 1, m: M4(0, 4.9, 0, 1.1, .9, 1.1), grad: [.5, 1.1] }]);
+    return { fir, leaf, bush, rock, firL, leafL };
   }
 
   /* ---------- Fahrer ---------- */
   function makeRider(ghost) {
     const g = new T.Group(), mats = {};
-    const mat = (c, rough = .7) => mats[c] || (mats[c] = ghost ? new T.MeshLambertMaterial({ color: '#dfe6ff', transparent: true, opacity: .38, depthWrite: false }) : new T.MeshStandardMaterial({ color: c, roughness: rough, metalness: c === '#c9ccd1' ? .6 : 0 }));
+    const mat = (c, rough = .7) => mats[c] || (mats[c] = ghost ? new T.MeshLambertMaterial({ color: '#dfe6ff', transparent: true, opacity: .38, depthWrite: false }) : new T.MeshStandardMaterial({ color: new T.Color(c).convertSRGBToLinear(), roughness: rough, metalness: c === '#c9ccd1' ? .5 : 0 }));
     const up = new T.Vector3(0, 1, 0), tmp = new T.Vector3();
     const tube = (r, c) => { const m = new T.Mesh(new T.CylinderGeometry(r, r, 1, 8), mat(c)); m.castShadow = !ghost; g.add(m); return m; };
     const place = (m, a, b) => { tmp.subVectors(b, a); const l = tmp.length(); m.position.copy(a).addScaledVector(tmp, .5); m.quaternion.setFromUnitVectors(up, tmp.normalize()); m.scale.set(1, l, 1); };
@@ -328,12 +331,12 @@
       lb.position.set(0, .45, -.07); lb.rotation.y = Math.PI; p.add(lb);
     }
   }
-  const HOR = '#d3e3ee';
+  const HOR = '#dcecf6';
   function sky(w) {
     const SUN = new T.Vector3(-.45, .36, -.8).normalize(); w.sunDir = SUN;
     const mat = new T.ShaderMaterial({
       side: T.BackSide, depthWrite: false, fog: false,
-      uniforms: { sun: { value: SUN }, top: { value: new T.Color('#2a68c4') }, mid: { value: new T.Color('#79aee3') }, hor: { value: new T.Color(HOR) }, warm: { value: new T.Color('#ffe2b8') } },
+      uniforms: { sun: { value: SUN }, top: { value: new T.Color('#2f86dd') }, mid: { value: new T.Color('#8ac4f0') }, hor: { value: new T.Color(HOR) }, warm: { value: new T.Color('#ffe2b8') } },
       vertexShader: 'varying vec3 vP;void main(){vP=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
       fragmentShader: 'uniform vec3 sun,top,mid,hor,warm;varying vec3 vP;void main(){float h=max(vP.y,0.);vec3 c=mix(hor,mid,smoothstep(0.,.18,h));c=mix(c,top,smoothstep(.15,.85,h));float s=max(dot(vP,sun),0.);c=mix(c,warm,pow(s,6.)*.35*(1.-h));c+=vec3(1.,.93,.78)*(pow(s,900.)*3.+pow(s,90.)*.18+pow(s,10.)*.05);if(vP.y<0.)c=hor;gl_FragColor=vec4(c,1.);}'
     });
@@ -364,18 +367,20 @@
   function buildWorld(r, host) {
     const w = W = { r, pa: buildPath(r), q: isTouch() ? 'mittel' : 'hoch', d: 0, v: 0, camP: null, lastT: performance.now(), frames: [], pr: 1 };
     w.F = buildField(w.pa);
-    const ren = w.ren = new T.WebGLRenderer({ antialias: w.q === 'hoch', powerPreference: 'high-performance' });
-    w.pr = Math.min(window.devicePixelRatio || 1, w.q === 'hoch' ? 2 : 1.5); ren.setPixelRatio(w.pr);
-    ren.outputEncoding = T.sRGBEncoding; ren.toneMapping = T.ACESFilmicToneMapping; ren.toneMappingExposure = 1.08;
+    const ren = w.ren = new T.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    w.pr = w.prMax = Math.max(1, Math.min(window.devicePixelRatio || 1, 2, Math.sqrt((w.q === 'hoch' ? 5.5e6 : 3.2e6) / Math.max(1, innerWidth * innerHeight)))); ren.setPixelRatio(w.pr);
+    ren.outputEncoding = T.sRGBEncoding; ren.toneMapping = T.ACESFilmicToneMapping; ren.toneMappingExposure = 1.12;
     ren.shadowMap.enabled = true; ren.shadowMap.type = T.PCFSoftShadowMap;
     host.appendChild(ren.domElement);
-    const sc = w.scene = new T.Scene(); sc.fog = new T.Fog(HOR, 240, 3000);
+    // iPadOS kann den Grafikkontext im Hintergrund verwerfen → Welt neu aufbauen
+    ren.domElement.addEventListener('webglcontextlost', e => { e.preventDefault(); if (W !== w || !w.on) return; w.on = false; setTimeout(() => { if (W === w && P && P.route) { dispose(); show(P.route); } }, 400); });
+    const sc = w.scene = new T.Scene(); sc.fog = new T.Fog(HOR, 420, 3600);
     w.cam = new T.PerspectiveCamera(60, 1, .2, 6000);
     sky(w);
-    sc.add(new T.HemisphereLight('#d6e8ff', '#56643a', .6));
+    sc.add(new T.HemisphereLight('#e4f1ff', '#7d8f55', .72));
     const sun = w.sun = new T.DirectionalLight('#fff0d4', 1.65); sun.castShadow = true;
-    const sm = w.q === 'hoch' ? 2048 : 1024; sun.shadow.mapSize.set(sm, sm);
-    Object.assign(sun.shadow.camera, { left: -70, right: 70, top: 70, bottom: -70, near: 10, far: 500 }); sun.shadow.bias = -.0004; sun.shadow.normalBias = .04;
+    const sm = 2048; sun.shadow.mapSize.set(sm, sm);
+    Object.assign(sun.shadow.camera, { left: -55, right: 55, top: 55, bottom: -55, near: 10, far: 500 }); sun.shadow.bias = -.0004; sun.shadow.normalBias = .04;
     sc.add(sun, sun.target);
     // Straße + Bankett
     addRibbon(w, 8.6, .02, null, 6, new T.MeshStandardMaterial({ map: texGravel(), roughness: 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 })).material.map.repeat.set(2, 1);
@@ -423,8 +428,8 @@
     // Bäume
     const tgeo = treeGeos(), tm = new T.MeshLambertMaterial({ vertexColors: true }), cap = w.q === 'hoch' ? 9000 : 5000;
     w.inst = {};
-    for (const [k, n] of [['fir', cap], ['leaf', cap * .7 | 0], ['bush', 2500], ['rock', 700]]) {
-      const im = new T.InstancedMesh(tgeo[k], tm, n); im.castShadow = k !== 'rock' && k !== 'bush'; im.receiveShadow = true; im.instanceColor = new T.InstancedBufferAttribute(new Float32Array(n * 3), 3); im.count = 0; im.frustumCulled = false; sc.add(im); w.inst[k] = im;
+    for (const [k, n] of [['fir', 1600], ['leaf', 1400], ['firL', cap], ['leafL', cap * .7 | 0], ['bush', 2500], ['rock', 700]]) {
+      const im = new T.InstancedMesh(tgeo[k], tm, n); im.castShadow = k === 'fir' || k === 'leaf'; im.receiveShadow = true; im.instanceColor = new T.InstancedBufferAttribute(new Float32Array(n * 3), 3); im.count = 0; im.frustumCulled = false; sc.add(im); w.inst[k] = im;
     }
     // Fahrer + Geist
     w.me = makeRider(false); sc.add(w.me.g);
@@ -433,37 +438,42 @@
     regen(w, at(w.pa, 0, {}));
     return w;
   }
-  function fillTerrain(w, mesh, base, cx, cz, drop, hole) {
+  function* fillTerrain(w, mesh, base, cx, cz, drop, hole) {
     const g = mesh.geometry, P0 = g.attributes.position, A = P0.array, C = g.attributes.color.array, U = g.attributes.uv.array, B = base;
     const info = new Float32Array(P0.count * 2);
     for (let i = 0; i < P0.count; i++) {
+      if ((i & 255) === 255) yield;
       const x = B[i * 3] + cx, z = B[i * 3 + 2] + cz, gi = groundInfo(w, x, z);
       A[i * 3] = B[i * 3]; A[i * 3 + 1] = gi.h - (hole && Math.abs(x - hole.x) < hole.r && Math.abs(z - hole.z) < hole.r ? 40 : drop); A[i * 3 + 2] = B[i * 3 + 2]; U[i * 2] = x / 18; U[i * 2 + 1] = z / 18; info[i * 2] = gi.d; info[i * 2 + 1] = gi.forest;
     }
-    P0.needsUpdate = true; g.attributes.uv.needsUpdate = true; g.computeVertexNormals(); g.computeBoundingSphere();
+    yield; g.computeVertexNormals(); yield;
     const N = g.attributes.normal.array;
     for (let i = 0; i < P0.count; i++) {
+      if ((i & 511) === 511) yield;
       const x = B[i * 3] + cx, z = B[i * 3 + 2] + cz, d = info[i * 2], f = info[i * 2 + 1], ny = N[i * 3 + 1];
       const m = fbm(x / 90, z / 90, 3), dry = sst(.55, .75, fbm(x / 400 + 3, z / 400 - 8, 3));
-      let r = .36 + m * .12 + dry * .18, gg = .55 + m * .12 + dry * .05, b = .22 + m * .05;
+      let r = .20 + m * .10 + dry * .17, gg = .43 + m * .12 + dry * .05, b = .085 + m * .035;
       r *= 1 - f * .35; gg *= 1 - f * .25; b *= 1 - f * .3;
-      const rock = sst(.86, .74, ny); r += (.5 - r) * rock; gg += (.49 - gg) * rock; b += (.45 - b) * rock;
-      const sh = sst(7.5, 5, d); r += (.55 - r) * sh; gg += (.48 - gg) * sh; b += (.38 - b) * sh;
+      const rock = sst(.86, .74, ny); r += (.34 - r) * rock; gg += (.33 - gg) * rock; b += (.29 - b) * rock;
+      const sh = sst(7.5, 5, d); r += (.33 - r) * sh; gg += (.30 - gg) * sh; b += (.19 - b) * sh;
       C[i * 3] = r; C[i * 3 + 1] = gg; C[i * 3 + 2] = b;
     }
-    g.attributes.color.needsUpdate = true;
-    mesh.position.set(cx, 0, cz);
+    return () => { for (const k of ['position', 'uv', 'normal', 'color']) g.attributes[k].needsUpdate = true; g.computeBoundingSphere(); mesh.position.set(cx, 0, cz); };
   }
-  function regen(w, o) {
-    const cx = Math.round(o.x / 50) * 50, cz = Math.round(o.z / 50) * 50; w.tc = { x: cx, z: cz };
-    fillTerrain(w, w.terrain, w.base, cx, cz, 0);
-    fillTerrain(w, w.far, w.farBase, Math.round(cx / 200) * 200, Math.round(cz / 200) * 200, 2.5, { x: cx, z: cz, r: w.TS / 2 - 100 });
+  // Rechnet schrittweise; erst wenn alles fertig ist, wird die neue Umgebung auf einmal sichtbar
+  function regen(w, o) { w.job = null; const j = regenJob(w, o); while (!j.next().done); }
+  function pump(w, ms) { if (!w.job) return; const t = performance.now(); while (performance.now() - t < ms) if (w.job.next().done) { w.job = null; return; } }
+  function* regenJob(w, o) {
+    const cx = Math.round(o.x / 50) * 50, cz = Math.round(o.z / 50) * 50;
+    const c1 = yield* fillTerrain(w, w.terrain, w.base, cx, cz, 0);
+    const c2 = yield* fillTerrain(w, w.far, w.farBase, Math.round(cx / 200) * 200, Math.round(cz / 200) * 200, 2.5, { x: cx, z: cz, r: w.TS / 2 - 100 });
     // Bäume streuen
     const cell = w.q === 'hoch' ? 11 : 15, half = w.TS / 2 - 20, m4 = new T.Matrix4(), q = new T.Quaternion(), e = new T.Euler(), v = new T.Vector3(), s = new T.Vector3(), col = new T.Color();
-    const cnt = { fir: 0, leaf: 0, bush: 0, rock: 0 };
+    const cnt = { fir: 0, leaf: 0, firL: 0, leafL: 0, bush: 0, rock: 0 };
     const put = (k, x, y, z, sc, ry, tint) => { const im = w.inst[k]; if (cnt[k] >= im.instanceMatrix.count) return; e.set(0, ry, 0); q.setFromEuler(e); v.set(x, y, z); s.set(sc, sc * (.85 + tint * .3), sc); m4.compose(v, q, s); im.setMatrixAt(cnt[k], m4); col.setRGB(.82 + tint * .3, .85 + tint * .25, .8 + tint * .2); im.setColorAt(cnt[k], col); cnt[k]++; };
     const gx0 = Math.floor((cx - half) / cell), gx1 = Math.floor((cx + half) / cell), gz0 = Math.floor((cz - half) / cell), gz1 = Math.floor((cz + half) / cell);
     for (let gz = gz0; gz <= gz1; gz++) for (let gx = gx0; gx <= gx1; gx++) {
+      if (((gx - gx0) & 31) === 31) yield;
       const h1 = hash(gx, gz), h2 = hash(gx + 71, gz - 13), x = (gx + h2) * cell, z = (gz + hash(gx - 7, gz + 29)) * cell;
       const fo = sst(.48, .62, fbm(x / 340 + 40, z / 340 + 11, 4)), p = .03 + fo * .85;
       if (h1 > p && h1 > .992) { /* vereinzelte Steine */ const gi = groundInfo(w, x, z); if (gi.d > 9) put('rock', x, gi.h, z, .5 + h2 * 1.4, h1 * 9, h2); continue; }
@@ -471,20 +481,23 @@
       const gi = groundInfo(w, x, z); if (gi.d < 12 + h2 * 6) continue;
       if (gi.d < 160 && settle(x, z) > .3 && h1 > p * .2) continue;
       const conifer = fbm(x / 700 - 5, z / 700 + 5, 2) + (h2 - .5) * .3 > .5;
-      put(conifer ? 'fir' : 'leaf', x, gi.h - .2, z, .75 + h2 * .7, h1 * 20, hash(gx * 3, gz * 5));
+      const near = gi.d < 70 && (x - cx) ** 2 + (z - cz) ** 2 < 520 * 520, kind = conifer ? 'fir' : 'leaf', full = cnt[kind] >= w.inst[kind].instanceMatrix.count;
+      put(near && !full ? kind : kind + 'L', x, gi.h - .2, z, .75 + h2 * .7, h1 * 20, hash(gx * 3, gz * 5));
     }
-    placeLife(w, cx, cz, half);
+    const c3 = yield* placeLife(w, cx, cz, half);
+    yield; c1(); c2(); c3(); w.tc = { x: cx, z: cz };
     for (const k in w.inst) { const im = w.inst[k]; im.count = cnt[k]; im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true; }
   }
 
   const WALLC = ['#f6f1e4', '#efe2c4', '#f1dfd3', '#e4e8e6', '#f3e8cc', '#ffffff', '#e8d6b8'], ROOFC = ['#a3432a', '#86321f', '#5d6168', '#b0552f', '#6e3b2a', '#8f4a35'];
-  function placeLife(w, cx, cz, half) {
+  function* placeLife(w, cx, cz, half) {
     const L = w.life, m4 = new T.Matrix4(), q = new T.Quaternion(), e = new T.Euler(), v = new T.Vector3(), sv = new T.Vector3(), col = new T.Color(), nr = {};
     const n = { wall: 0, post: 0, fence: 0 };
     const put = (im, i, x, y, z, ry, sx, sy, sz, c) => { e.set(0, ry, 0); q.setFromEuler(e); v.set(x, y, z); sv.set(sx, sy, sz); m4.compose(v, q, sv); im.setMatrixAt(i, m4); if (c) im.setColorAt(i, c); };
     // Häuser im Raster, Front zur Straße
     const cell = 21, gx0 = Math.floor((cx - half) / cell), gx1 = Math.floor((cx + half) / cell), gz0 = Math.floor((cz - half) / cell), gz1 = Math.floor((cz + half) / cell);
     for (let gz = gz0; gz <= gz1; gz++) for (let gx = gx0; gx <= gx1; gx++) {
+      if (((gx - gx0) & 31) === 31) yield;
       if (n.wall >= L.wall.instanceMatrix.count) break;
       const x = (gx + .2 + hash(gx + 5, gz - 9) * .6) * cell, z = (gz + .2 + hash(gx - 3, gz + 17) * .6) * cell, st = settle(x, z);
       if (st < .05 || hash(gx * 7 + 1, gz * 3 - 2) > st * .85) continue;
@@ -500,6 +513,7 @@
     // entlang der Straße: Leitpfosten (außerorts, alle 50 m) und Weidezäune
     const pa = w.pa, o = {}, r2 = half * half;
     for (let i = 0; i < pa.n; i++) {
+      if ((i & 127) === 127) yield;
       const dx = pa.X[i] - cx, dz = pa.Z[i] - cz; if (dx * dx + dz * dz > r2) continue;
       const d = i * pa.step, town = w.inTown[i];
       if (!town && d % 50 < pa.step && n.post < L.post.instanceMatrix.count - 1) {
@@ -514,8 +528,10 @@
         put(L.fence, n.fence++, x, gi.h, z, Math.atan2(o.tx, o.tz), 1, 1, 1);
       }
     }
+    return () => {
     L.wall.count = L.roof.count = n.wall; L.post.count = n.post; L.fence.count = n.fence;
     for (const k of ['wall', 'roof', 'post', 'fence']) { L[k].instanceMatrix.needsUpdate = true; L[k].instanceColor.needsUpdate = true; }
+    };
   }
   // Zuschauer im Umkreis ±350 m einsetzen; in Rufweite hüpfen sie und jubeln
   function updateFans(w, now) {
@@ -557,18 +573,31 @@
     w.gh.g.visible = gh != null && Math.abs(gh - w.d) < 400;
     if (w.gh.g.visible) { w.ghD = w.ghD == null ? gh : w.ghD + (gh - w.ghD) * Math.min(1, dt * 2); placeRider(w, w.gh, w.ghD, .35); w.ghCrank += (running ? 85 : 0) / 60 * 6.283 * dt; w.gh.pose(w.ghCrank); }
     // Gelände nachziehen
-    if (Math.hypot(me.x - w.tc.x, me.z - w.tc.z) > 420) regen(w, me);
+    const off = Math.hypot(me.x - w.tc.x, me.z - w.tc.z);
+    if (off > 900) regen(w, me); else if (off > 300 && !w.job) w.job = regenJob(w, me);
+    pump(w, 3.5);
     // Kamera
     const md = mode(), cam = w.cam, rx = -me.tz, rz = me.tx;
     w.me.g.visible = md !== 'ego';
     let px, py, pz, lx, ly, lz;
     if (md === 'ego') { at(w.pa, w.d + 25, o2); px = me.x + rx * lane + me.tx * .35; pz = me.z + rz * lane + me.tz * .35; py = me.y + 1.62; lx = o2.x + rx * lane; ly = o2.y + 1.3; lz = o2.z + rz * lane; }
+    else if (md === 'drone') { at(w.pa, Math.max(0, w.d - 15), o2); at(w.pa, w.d + 22, o3); px = o2.x + rx * 5; pz = o2.z + rz * 5; py = Math.max(o2.y, me.y) + 8.5; lx = o3.x; ly = o3.y; lz = o3.z; }
     else { at(w.pa, Math.max(0, w.d - 4.6), o2); at(w.pa, w.d + 12, o3); px = o2.x + rx * (lane + .25); pz = o2.z + rz * (lane + .25); py = Math.max(o2.y, me.y) + 2.0; lx = o3.x + rx * lane; ly = o3.y + .9; lz = o3.z + rz * lane; }
     const k = w.camP ? 1 - Math.exp(-dt * (md === 'ego' ? 10 : 3.2)) : 1;
     if (!w.camP || Math.hypot(w.camP.x - px, w.camP.z - pz) > 40) w.camP = { x: px, y: py, z: pz, lx, ly, lz };
     const C = w.camP; C.x += (px - C.x) * k; C.y += (py - C.y) * k; C.z += (pz - C.z) * k; C.lx += (lx - C.lx) * k; C.ly += (ly - C.ly) * k; C.lz += (lz - C.lz) * k;
     const gy = groundInfo(w, C.x, C.z).h; if (C.y < gy + 1.2) C.y = gy + 1.2;
-    cam.position.set(C.x, C.y, C.z); cam.lookAt(C.lx, C.ly, C.lz);
+    // Umsehen per Wischen; nach dem Loslassen schwenkt die Kamera zurück
+    if (!LOOK.on) { const b = Math.exp(-dt * 1.6); LOOK.yaw *= b; LOOK.pitch *= b; }
+    let cx = C.x, cy = C.y, cz = C.z, tx = C.lx, ty = C.ly, tz = C.lz;
+    if (Math.abs(LOOK.yaw) + Math.abs(LOOK.pitch) > .002) {
+      const s = Math.sin(LOOK.yaw), c = Math.cos(LOOK.yaw), turn = (x, z, ox, oz) => [ox + (x - ox) * c + (z - oz) * s, oz - (x - ox) * s + (z - oz) * c];
+      if (md === 'ego') { [tx, tz] = turn(tx, tz, cx, cz); ty += LOOK.pitch * 18; }
+      else { const ax = me.x + rx * lane, az = me.z + rz * lane;[cx, cz] = turn(cx, cz, ax, az);[tx, tz] = turn(tx, tz, ax, az); cy = Math.max(groundInfo(w, cx, cz).h + .8, cy - LOOK.pitch * 8); }
+    }
+    cam.position.set(cx, cy, cz); cam.lookAt(tx, ty, tz);
+    // in Kurven legt sich der Fahrer leicht hinein
+    { at(w.pa, w.d + 6, o2); const turnR = Math.atan2(me.tx * o2.tz - me.tz * o2.tx, me.tx * o2.tx + me.tz * o2.tz); w.lean = (w.lean || 0) + (Math.max(-.32, Math.min(.32, turnR * Math.min(1, spd / 8) * .9)) - (w.lean || 0)) * Math.min(1, dt * 3); w.me.g.rotation.z = w.lean; }
     w.sky.position.copy(cam.position); w.mount.position.set(cam.position.x, me.y - 60, cam.position.z); w.clouds.position.set(w.tc.x * .6, me.y, w.tc.z * .6); w.clouds.rotation.y += dt * .004;
     w.sun.position.set(me.x + w.sunDir.x * 200, me.y + w.sunDir.y * 200, me.z + w.sunDir.z * 200); w.sun.target.position.set(me.x, me.y, me.z);
     updateFans(w, now);
@@ -579,14 +608,25 @@
   function adapt(w, dt) {
     w.frames.push(dt); if (w.frames.length < 90) return;
     const avg = w.frames.reduce((a, b) => a + b, 0) / w.frames.length; w.frames = [];
+    if (avg < .0185 && w.pr < w.prMax && !w.slow) { w.pr = Math.min(w.prMax, w.pr + .25); w.ren.setPixelRatio(w.pr); resize(); }
     if (avg > .028) {
+      w.slow = true;
       if (w.pr > 1) { w.pr = Math.max(1, w.pr - .25); w.ren.setPixelRatio(w.pr); resize(); }
       else if (w.ren.shadowMap.enabled) { w.ren.shadowMap.enabled = false; w.scene.traverse(m => { if (m.material) [].concat(m.material).forEach(x => x.needsUpdate = true); }); }
       else if (w.pr > .7) { w.pr -= .15; w.ren.setPixelRatio(w.pr); resize(); }
     }
   }
-  function resize() { if (!W || !W.ren) return; const el = W.ren.domElement.parentElement, wd = el.clientWidth || innerWidth, ht = el.clientHeight || innerHeight; W.ren.setSize(wd, ht, false); W.cam.aspect = wd / ht; W.cam.updateProjectionMatrix(); }
+  function resize() { if (!W || !W.ren) return; const el = W.ren.domElement.parentElement, wd = el.clientWidth || innerWidth, ht = el.clientHeight || innerHeight; W.ren.setSize(wd, ht, false); const a = W.cam.aspect = wd / ht;
+    W.cam.fov = a < 1 ? 70 : a < 1.5 ? 60 : 54;                                  // iPad hoch / iPad quer / Breitbild
+    W.cam.setViewOffset(wd, ht, 0, ht * .07, wd, ht); }                           // Bildmitte über die Anzeigen unten heben
   addEventListener('resize', resize);
+
+  /* ---------- Umsehen per Finger oder Maus ---------- */
+  const LOOK = { on: false, yaw: 0, pitch: 0, x: 0, y: 0, id: null };
+  { const pl = document.getElementById('player');
+    pl.addEventListener('pointerdown', e => { if (!W || !W.on || LOOK.on || e.target.closest('button,.pl-route,.pl-tiles,.pl-main')) return; LOOK.on = true; LOOK.id = e.pointerId; LOOK.x = e.clientX; LOOK.y = e.clientY; });
+    addEventListener('pointermove', e => { if (!LOOK.on || e.pointerId !== LOOK.id) return; LOOK.yaw = Math.max(-3.1, Math.min(3.1, LOOK.yaw - (e.clientX - LOOK.x) * .006)); LOOK.pitch = Math.max(-.5, Math.min(.5, LOOK.pitch - (e.clientY - LOOK.y) * .003)); LOOK.x = e.clientX; LOOK.y = e.clientY; });
+    const up = e => { if (e.pointerId === LOOK.id) { LOOK.on = false; LOOK.id = null; } }; addEventListener('pointerup', up); addEventListener('pointercancel', up); }
 
   /* ---------- An/Aus ---------- */
   function dispose() {
@@ -620,7 +660,7 @@
     cycle() {
       const i = MODES.indexOf(mode()); S.view3d = MODES[(i + 1) % MODES.length]; save(); label();
       if (P && P.route) show(P.route);
-      toast({ off: 'Ansicht: Karte & Profil', chase: '3D: Kamera hinter dir', ego: '3D: aus deiner Sicht' }[S.view3d], 1500);
+      toast({ off: 'Ansicht: Karte & Profil', chase: '3D: Kamera hinter dir', drone: '3D: Weitblick von oben', ego: '3D: aus deiner Sicht' }[S.view3d], 1500);
     }
   };
   document.addEventListener('visibilitychange', () => { if (W && W.on && !document.hidden) W.lastT = performance.now(); });
