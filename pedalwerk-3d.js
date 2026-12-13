@@ -35,16 +35,40 @@
   const sst = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
   /* ---------- Strecke → Weltkoordinaten ---------- */
-  function buildPath(r) {
+  function buildPath(r, dem) {
+    let e0 = 1e9, e1 = -1e9; for (const q of r.pts) { e0 = Math.min(e0, q[2] || 0); e1 = Math.max(e1, q[2] || 0); }
+    const noEle = !r.hasEle || e1 - e0 <= .5;
     const p0 = r.pts[0], k = Math.cos(p0[0] * Math.PI / 180);
     const step = r.dist > 80000 ? 8 : r.dist > 30000 ? 6 : 5, n = Math.max(2, Math.floor(r.dist / step) + 1);
     const X = new Float32Array(n), Y = new Float32Array(n), Z = new Float32Array(n);
     for (let i = 0; i < n; i++) {
       const q = posAt(r, Math.min(r.dist, i * step));
       X[i] = (q[1] - p0[1]) * 111320 * k; Z[i] = -(q[0] - p0[0]) * 110540; Y[i] = q[2] || 0;
+      if (dem && noEle) { const h = dem(q[0], q[1]); if (h != null) Y[i] = h; }   // GPX ohne Höhen: Höhe aus dem Geländemodell
     }
     const smooth = (A, w) => { const B = new Float32Array(A.length); for (let i = 0; i < A.length; i++) { let s = 0, c = 0; for (let j = Math.max(0, i - w); j <= Math.min(A.length - 1, i + w); j++) { s += A[j]; c++; } B[i] = s / c; } return B; };
-    return { X: smooth(X, 3), Y: smooth(Y, Math.round(40 / step)), Z: smooth(Z, 3), n, step, len: r.dist };
+    const pa = { X: smooth(X, 3), Y: smooth(Y, Math.round(40 / step)), Z: smooth(Z, 3), n, step, len: r.dist, lat0: p0[0], lon0: p0[1], k };
+    // Relief: mittlere Steigung (Betrag) im Umkreis von ±1,5 km → 0 = flach … 1 = Gebirge
+    const wN = Math.max(2, Math.round(1500 / step)), cs = new Float64Array(n); for (let i = 1; i < n; i++) cs[i] = cs[i - 1] + Math.abs(pa.Y[i] - pa.Y[i - 1]);
+    pa.R = new Float32Array(n); for (let i = 0; i < n; i++) { const a = Math.max(0, i - wN), b = Math.min(n - 1, i + wN); pa.R[i] = Math.min(1, (cs[b] - cs[a]) / ((b - a) * step || 1) / .05); }
+    // Unterschied GPX-Höhe ↔ Geländemodell, geglättet: damit passen Straße und echtes Gelände zusammen
+    if (dem) {
+      const O = new Float32Array(n); let last = NaN;
+      for (let i = 0; i < n; i++) { const h = dem(p0[0] - pa.Z[i] / 110540, p0[1] + pa.X[i] / (111320 * k)); O[i] = h == null ? NaN : pa.Y[i] - h; }
+      for (let i = 0; i < n; i++) { if (isNaN(O[i])) O[i] = isNaN(last) ? 0 : last; else last = O[i]; }
+      pa.O = smooth(O, Math.max(2, Math.round(250 / step)));
+    }
+    return pa;
+  }
+  // Landschaftstyp der ganzen Route: Flachland, Hügel, Hochgebirge, Süden
+  function routeTheme(r, pa) {
+    let mx = -1e9, rs = 0; for (let i = 0; i < pa.n; i++) { mx = Math.max(mx, pa.Y[i]); rs += pa.R[i]; }
+    const rm = rs / pa.n, lat = r.pts[0][0], lon = r.pts[0][1];
+    const south = lon > -10 && lon < 30 ? sst(46.3, 44.3, lat) : 0;
+    const alpine = Math.max(sst(1000, 1800, mx), sst(.35, .7, rm) * sst(450, 1100, mx));
+    const flat = (1 - sst(.12, .35, rm)) * (1 - alpine) * sst(650, 250, mx);
+    const TL = 1850 + 300 * south;
+    return { south, alpine, flat, TL, SN: TL + 700, maxY: mx };
   }
   function at(pa, d, o) {
     const f = Math.max(0, Math.min(pa.n - 1.001, d / pa.step)), i = Math.floor(f), t = f - i;
@@ -60,12 +84,12 @@
     for (let i = 0; i < pa.n; i++) { x0 = Math.min(x0, pa.X[i]); x1 = Math.max(x1, pa.X[i]); z0 = Math.min(z0, pa.Z[i]); z1 = Math.max(z1, pa.Z[i]); }
     const M = 1800; x0 -= M; x1 += M; z0 -= M; z1 += M;
     const cs = Math.max(20, Math.sqrt((x1 - x0) * (z1 - z0) / 300000)), nx = Math.ceil((x1 - x0) / cs) + 1, nz = Math.ceil((z1 - z0) / cs) + 1;
-    const D = new Float32Array(nx * nz).fill(1e9), H = new Float32Array(nx * nz);
+    const D = new Float32Array(nx * nz).fill(1e9), H = new Float32Array(nx * nz), I = new Int32Array(nx * nz);
     for (let i = 0; i < pa.n; i++) {
       const gx = Math.round((pa.X[i] - x0) / cs), gz = Math.round((pa.Z[i] - z0) / cs), k = gz * nx + gx;
-      const d = Math.hypot(gx * cs + x0 - pa.X[i], gz * cs + z0 - pa.Z[i]); if (d < D[k]) { D[k] = d; H[k] = pa.Y[i]; }
+      const d = Math.hypot(gx * cs + x0 - pa.X[i], gz * cs + z0 - pa.Z[i]); if (d < D[k]) { D[k] = d; H[k] = pa.Y[i]; I[k] = i; }
     }
-    const dg = cs * Math.SQRT2, rel = (k, j, w) => { if (D[j] + w < D[k]) { D[k] = D[j] + w; H[k] = H[j]; } };
+    const dg = cs * Math.SQRT2, rel = (k, j, w) => { if (D[j] + w < D[k]) { D[k] = D[j] + w; H[k] = H[j]; I[k] = I[j]; } };
     for (let pass = 0; pass < 2; pass++) {
       for (let z = 0; z < nz; z++) for (let x = 0; x < nx; x++) { const k = z * nx + x; if (x > 0) rel(k, k - 1, cs); if (z > 0) { rel(k, k - nx, cs); if (x > 0) rel(k, k - nx - 1, dg); if (x < nx - 1) rel(k, k - nx + 1, dg); } }
       for (let z = nz - 1; z >= 0; z--) for (let x = nx - 1; x >= 0; x--) { const k = z * nx + x; if (x < nx - 1) rel(k, k + 1, cs); if (z < nz - 1) { rel(k, k + nx, cs); if (x < nx - 1) rel(k, k + nx + 1, dg); if (x > 0) rel(k, k + nx - 1, dg); } }
@@ -79,7 +103,7 @@
     // Raster für exakte Abstände nahe der Straße
     const HC = 25, hash = new Map();
     for (let i = 0; i < pa.n; i++) { const key = Math.floor(pa.X[i] / HC) + ',' + Math.floor(pa.Z[i] / HC); let a = hash.get(key); if (!a) hash.set(key, a = []); a.push(i); }
-    return { x0, z0, cs, nx, nz, D, H: B, hash, HC };
+    return { x0, z0, cs, nx, nz, D, H: B, I, hash, HC };
   }
   function bil(F, A, x, z) {
     let gx = (x - F.x0) / F.cs, gz = (z - F.z0) / F.cs; gx = Math.max(0, Math.min(F.nx - 1.001, gx)); gz = Math.max(0, Math.min(F.nz - 1.001, gz));
@@ -100,14 +124,25 @@
     }
     out.d = bd; out.y = by; out.i = bi; return out;
   }
-  const NR = { d: 0, y: 0 };
+  const NR = { d: 0, y: 0, i: 0 };
+  const cellI = (F, x, z) => F.I[Math.max(0, Math.min(F.nz - 1, Math.round((z - F.z0) / F.cs))) * F.nx + Math.max(0, Math.min(F.nx - 1, Math.round((x - F.x0) / F.cs)))];
   function groundInfo(w, x, z) {
-    const F = w.F; let d = bil(F, F.D, x, z), hr = bil(F, F.H, x, z);
-    if (d < 90) { nearRoad(w.pa, F, x, z, NR); if (NR.d < d + 15) { d = NR.d; hr = NR.y * (1 - sst(6, 80, d)) + hr * sst(6, 80, d); } }
-    const n = fbm(x / 520, z / 520, 5) - .45, region = .5 + fbm(x / 2600 + 9, z / 2600 - 3, 2);
-    const amp = (10 + 45 * region * region) * sst(6, 170, d);
-    const bump = (vnoise(x / 23, z / 23) - .5) * 1.8 * sst(6, 30, d);
-    return { h: (d < 6 ? hr - .3 : hr - .3 + amp * n * 2 + bump), d, forest: sst(.48, .62, fbm(x / 340 + 40, z / 340 + 11, 4)) };
+    const F = w.F, pa = w.pa, th = w.th; let d = bil(F, F.D, x, z), hr = bil(F, F.H, x, z), ii = cellI(F, x, z);
+    if (d < 90) { nearRoad(pa, F, x, z, NR); if (NR.d < d + 15) { d = NR.d; ii = NR.i; hr = NR.y * (1 - sst(6, 80, d)) + hr * sst(6, 80, d); } }
+    const R = pa.R[ii] || 0, bump = (vnoise(x / 23, z / 23) - .5) * 1.8 * sst(6, 30, d);
+    let h = null;
+    if (w.dem) {   // echtes Gelände, an der Straße auf die GPX-Höhe gezogen
+      const dm = w.dem(pa.lat0 - z / 110540, pa.lon0 + x / (111320 * pa.k));
+      if (dm != null) { const g = dm + pa.O[ii] * (1 - sst(300, 1200, d)) + (fbm(x / 70, z / 70, 3) - .5) * 5; h = d < 6 ? hr - .3 : hr - .3 + (g - hr + .3) * sst(6, 70, d) + bump; }
+    }
+    if (h == null) {   // erzeugtes Gelände: Hügel, im Gebirge hohe Grate; je steiler die Straße, desto näher die Berge
+      const n = fbm(x / 520, z / 520, 5) - .45, region = .5 + fbm(x / 2600 + 9, z / 2600 - 3, 2);
+      const amp = (10 + 45 * region * region) * (1 - .75 * th.flat) * sst(6, 170, d);
+      const rg = 1 - Math.abs(2 * fbm(x / 1500 + 3, z / 1500 - 7, 5) - 1), mtn = th.alpine * (150 + 650 * region) * rg * rg * sst(40, 700 - 450 * R, d);
+      h = d < 6 ? hr - .3 : hr - .3 + amp * n * 2 + mtn + bump;
+    }
+    const forest = sst(.48 + .1 * th.flat, .62 + .1 * th.flat, fbm(x / 340 + 40, z / 340 + 11, 4)) * (1 - sst(th.TL - 200, th.TL + 30, h));
+    return { h, d, forest, R };
   }
 
   // Ortschaften: großflächiges Rauschen, 0 = freies Feld, 1 = Ortsmitte
@@ -357,16 +392,18 @@
       const m = new T.Mesh(mg, new T.MeshBasicMaterial({ vertexColors: true, fog: false, side: T.DoubleSide })); m.renderOrder = -1; return m;
     };
     w.mount = new T.Group();
-    w.mount.add(ridge(3900, 7, 160, 520, 160, '#9fb3c9', true), ridge(3400, 23, 60, 240, 90, '#7f9a8f', false));
+    // Höhe der Bergketten nach Landschaftstyp: Flachland kaum, Alpen hoch mit Schnee
+    const th = w.th, L = (a, b, c) => a * (1 - th.flat - th.alpine) + b * th.flat + c * th.alpine;
+    w.mount.add(ridge(3900, 7, L(160, 30, 520), L(520, 70, 1500), L(160, 30, 380), '#9fb3c9', th.flat < .6), ridge(3400, 23, L(60, 10, 220), L(240, 40, 700), L(90, 20, 220), th.south > .5 ? '#93a07f' : '#7f9a8f', false));
     w.scene.add(w.mount);
     // Wolken: drei Formen, unterschiedlich groß, ziehen langsam
     const ct = [texCloud(), texCloud(), texCloud()]; w.clouds = new T.Group();
     for (let i = 0; i < 30; i++) { const s = new T.Sprite(new T.SpriteMaterial({ map: ct[i % 3], fog: false, transparent: true, opacity: .8 + Math.random() * .2, depthWrite: false })); const a = Math.random() * 6.28, r = 700 + Math.random() * 2700; s.position.set(Math.cos(a) * r, 480 + Math.random() * 520, Math.sin(a) * r); const sc = 420 + Math.random() * 700; s.scale.set(sc, sc / 2, 1); w.clouds.add(s); }
     w.scene.add(w.clouds);
   }
-  function buildWorld(r, host) {
-    const w = W = { r, pa: buildPath(r), q: isTouch() ? 'mittel' : 'hoch', d: 0, v: 0, camP: null, lastT: performance.now(), frames: [], pr: 1 };
-    w.F = buildField(w.pa);
+  function buildWorld(r, host, dem) {
+    const w = W = { r, dem, pa: buildPath(r, dem), q: isTouch() ? 'mittel' : 'hoch', d: 0, v: 0, camP: null, lastT: performance.now(), frames: [], pr: 1 };
+    w.th = routeTheme(r, w.pa); w.F = buildField(w.pa);
     const ren = w.ren = new T.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     w.pr = w.prMax = Math.max(1, Math.min(window.devicePixelRatio || 1, 2, Math.sqrt((w.q === 'hoch' ? 5.5e6 : 3.2e6) / Math.max(1, innerWidth * innerHeight)))); ren.setPixelRatio(w.pr);
     ren.outputEncoding = T.sRGBEncoding; ren.toneMapping = T.ACESFilmicToneMapping; ren.toneMappingExposure = 1.12;
@@ -374,7 +411,7 @@
     host.appendChild(ren.domElement);
     // iPadOS kann den Grafikkontext im Hintergrund verwerfen → Welt neu aufbauen
     ren.domElement.addEventListener('webglcontextlost', e => { e.preventDefault(); if (W !== w || !w.on) return; w.on = false; setTimeout(() => { if (W === w && P && P.route) { dispose(); show(P.route); } }, 400); });
-    const sc = w.scene = new T.Scene(); sc.fog = new T.Fog(HOR, 420, 3600);
+    const sc = w.scene = new T.Scene(); sc.fog = new T.Fog(HOR, 420 + 300 * w.th.alpine, 3600 + 1600 * w.th.alpine);   // klare Bergluft: weiter sehen
     w.cam = new T.PerspectiveCamera(60, 1, .2, 6000);
     sky(w);
     sc.add(new T.HemisphereLight('#e4f1ff', '#7d8f55', .72));
@@ -392,7 +429,7 @@
     { const pa = w.pa, o = {}, cm = new T.MeshStandardMaterial({ color: '#928f88', roughness: .95, side: T.DoubleSide }); let i0 = -1;
       w.inTown = new Uint8Array(pa.n);
       for (let i = 0; i <= pa.n; i++) {
-        const on = i < pa.n && (at(pa, i * pa.step, o), settle(o.x, o.z) > .5); if (i < pa.n) w.inTown[i] = on ? 1 : 0;
+        const on = i < pa.n && (at(pa, i * pa.step, o), settle(o.x, o.z) * (1 - .65 * w.th.alpine) > .5); if (i < pa.n) w.inTown[i] = on ? 1 : 0;
         if (on && i0 < 0) i0 = i; else if (!on && i0 >= 0) { if (i - 1 - i0 > 4) { addProfile(w, [[3.0, .03], [3.03, .15], [4.6, .15], [4.62, -.3]], cm, i0, i - 1); addProfile(w, [[-4.62, -.3], [-4.6, .15], [-3.03, .15], [-3.0, .03]], cm, i0, i - 1); } i0 = -1; }
       } }
     const LG = lifeGeos(), lm = new T.MeshLambertMaterial({ vertexColors: true }), touch = w.q !== 'hoch';
@@ -440,22 +477,28 @@
   }
   function* fillTerrain(w, mesh, base, cx, cz, drop, hole) {
     const g = mesh.geometry, P0 = g.attributes.position, A = P0.array, C = g.attributes.color.array, U = g.attributes.uv.array, B = base;
-    const info = new Float32Array(P0.count * 2);
+    const info = new Float32Array(P0.count * 3), th = w.th;
     for (let i = 0; i < P0.count; i++) {
       if ((i & 255) === 255) yield;
       const x = B[i * 3] + cx, z = B[i * 3 + 2] + cz, gi = groundInfo(w, x, z);
-      A[i * 3] = B[i * 3]; A[i * 3 + 1] = gi.h - (hole && Math.abs(x - hole.x) < hole.r && Math.abs(z - hole.z) < hole.r ? 40 : drop); A[i * 3 + 2] = B[i * 3 + 2]; U[i * 2] = x / 18; U[i * 2 + 1] = z / 18; info[i * 2] = gi.d; info[i * 2 + 1] = gi.forest;
+      A[i * 3] = B[i * 3]; A[i * 3 + 1] = gi.h - (hole && Math.abs(x - hole.x) < hole.r && Math.abs(z - hole.z) < hole.r ? 40 : drop); A[i * 3 + 2] = B[i * 3 + 2]; U[i * 2] = x / 18; U[i * 2 + 1] = z / 18; info[i * 3] = gi.d; info[i * 3 + 1] = gi.forest; info[i * 3 + 2] = gi.h;
     }
     yield; g.computeVertexNormals(); yield;
     const N = g.attributes.normal.array;
     for (let i = 0; i < P0.count; i++) {
       if ((i & 511) === 511) yield;
-      const x = B[i * 3] + cx, z = B[i * 3 + 2] + cz, d = info[i * 2], f = info[i * 2 + 1], ny = N[i * 3 + 1];
-      const m = fbm(x / 90, z / 90, 3), dry = sst(.55, .75, fbm(x / 400 + 3, z / 400 - 8, 3));
-      let r = .20 + m * .10 + dry * .17, gg = .43 + m * .12 + dry * .05, b = .085 + m * .035;
+      const x = B[i * 3] + cx, z = B[i * 3 + 2] + cz, d = info[i * 3], f = info[i * 3 + 1], hh = info[i * 3 + 2], ny = N[i * 3 + 1];
+      const m = fbm(x / 90, z / 90, 3), dry = Math.min(1, sst(.55, .75, fbm(x / 400 + 3, z / 400 - 8, 3)) + th.south * .45);
+      let r = .20 + m * .10 + dry * .17, gg = .43 + m * .12 + dry * .05 - th.south * .05, b = .085 + m * .035;
+      if (th.flat > .3 && d > 12 && f < .2) {   // Flachland: Feldermosaik
+        const hs = hash(Math.floor((x * .8 + z * .6) / 140), Math.floor((z * .8 - x * .6) / 90));
+        if (hs < .6 * th.flat) { const c = FIELDC[(hs * 97 | 0) % FIELDC.length]; r = c[0] + m * .05; gg = c[1] + m * .05; b = c[2]; }
+      }
       r *= 1 - f * .35; gg *= 1 - f * .25; b *= 1 - f * .3;
-      const rock = sst(.86, .74, ny); r += (.34 - r) * rock; gg += (.33 - gg) * rock; b += (.29 - b) * rock;
+      const al = sst(th.TL - 100, th.TL + 250, hh) * .6; r += (.30 - r) * al; gg += (.36 - gg) * al; b += (.17 - b) * al;   // Almwiese
+      const rock = Math.max(sst(.86, .74, ny), sst(th.TL + 250, th.TL + 750, hh) * sst(.97, .82, ny)); r += (.34 - r) * rock; gg += (.33 - gg) * rock; b += (.29 - b) * rock;
       const sh = sst(7.5, 5, d); r += (.33 - r) * sh; gg += (.30 - gg) * sh; b += (.19 - b) * sh;
+      const snow = sst(th.SN - 120, th.SN + 120, hh + (m - .5) * 260) * sst(.5, .72, ny); r += (.86 - r) * snow; gg += (.88 - gg) * snow; b += (.93 - b) * snow;
       C[i * 3] = r; C[i * 3 + 1] = gg; C[i * 3 + 2] = b;
     }
     return () => { for (const k of ['position', 'uv', 'normal', 'color']) g.attributes[k].needsUpdate = true; g.computeBoundingSphere(); mesh.position.set(cx, 0, cz); };
@@ -463,6 +506,7 @@
   // Rechnet schrittweise; erst wenn alles fertig ist, wird die neue Umgebung auf einmal sichtbar
   function regen(w, o) { w.job = null; const j = regenJob(w, o); while (!j.next().done); }
   function pump(w, ms) { if (!w.job) return; const t = performance.now(); while (performance.now() - t < ms) if (w.job.next().done) { w.job = null; return; } }
+  const FIELDC = [[.56, .47, .13], [.30, .50, .10], [.34, .25, .14], [.64, .58, .09], [.40, .52, .16]];   // Weizen, Wiese, Acker, Raps, Klee
   function* regenJob(w, o) {
     const cx = Math.round(o.x / 50) * 50, cz = Math.round(o.z / 50) * 50;
     const c1 = yield* fillTerrain(w, w.terrain, w.base, cx, cz, 0);
@@ -470,25 +514,26 @@
     // Bäume streuen
     const cell = w.q === 'hoch' ? 11 : 15, half = w.TS / 2 - 20, m4 = new T.Matrix4(), q = new T.Quaternion(), e = new T.Euler(), v = new T.Vector3(), s = new T.Vector3(), col = new T.Color();
     const cnt = { fir: 0, leaf: 0, firL: 0, leafL: 0, bush: 0, rock: 0 };
-    const put = (k, x, y, z, sc, ry, tint) => { const im = w.inst[k]; if (cnt[k] >= im.instanceMatrix.count) return; e.set(0, ry, 0); q.setFromEuler(e); v.set(x, y, z); s.set(sc, sc * (.85 + tint * .3), sc); m4.compose(v, q, s); im.setMatrixAt(cnt[k], m4); col.setRGB(.82 + tint * .3, .85 + tint * .25, .8 + tint * .2); im.setColorAt(cnt[k], col); cnt[k]++; };
+    const put = (k, x, y, z, sc, ry, tint, nw = 1) => { const im = w.inst[k]; if (cnt[k] >= im.instanceMatrix.count) return; e.set(0, ry, 0); q.setFromEuler(e); v.set(x, y, z); s.set(sc * nw, sc * (.85 + tint * .3) * (nw < 1 ? 1.45 : 1), sc * nw); m4.compose(v, q, s); im.setMatrixAt(cnt[k], m4); col.setRGB(.82 + tint * .3, .85 + tint * .25, .8 + tint * .2); im.setColorAt(cnt[k], col); cnt[k]++; };
     const gx0 = Math.floor((cx - half) / cell), gx1 = Math.floor((cx + half) / cell), gz0 = Math.floor((cz - half) / cell), gz1 = Math.floor((cz + half) / cell);
     for (let gz = gz0; gz <= gz1; gz++) for (let gx = gx0; gx <= gx1; gx++) {
       if (((gx - gx0) & 31) === 31) yield;
       const h1 = hash(gx, gz), h2 = hash(gx + 71, gz - 13), x = (gx + h2) * cell, z = (gz + hash(gx - 7, gz + 29)) * cell;
       const fo = sst(.48, .62, fbm(x / 340 + 40, z / 340 + 11, 4)), p = .03 + fo * .85;
-      if (h1 > p && h1 > .992) { /* vereinzelte Steine */ const gi = groundInfo(w, x, z); if (gi.d > 9) put('rock', x, gi.h, z, .5 + h2 * 1.4, h1 * 9, h2); continue; }
+      if (h1 > p && h1 > .992 - .05 * w.th.alpine) { /* vereinzelte Steine */ const gi = groundInfo(w, x, z); if (gi.d > 9) put('rock', x, gi.h, z, .5 + h2 * 1.4, h1 * 9, h2); continue; }
       if (h1 > p) { if (h1 < p + .02) { const gi = groundInfo(w, x, z); if (gi.d > 8) put('bush', x, gi.h, z, .6 + h2, h2 * 6, h1); } continue; }
-      const gi = groundInfo(w, x, z); if (gi.d < 12 + h2 * 6) continue;
+      const gi = groundInfo(w, x, z); if (gi.d < 12 + h2 * 6 || gi.h > w.th.TL + (h2 - .5) * 160) continue;
       if (gi.d < 160 && settle(x, z) > .3 && h1 > p * .2) continue;
-      const conifer = fbm(x / 700 - 5, z / 700 + 5, 2) + (h2 - .5) * .3 > .5;
+      const conifer = fbm(x / 700 - 5, z / 700 + 5, 2) + (h2 - .5) * .3 + w.th.alpine * .25 + sst(w.th.TL - 700, w.th.TL - 200, gi.h) > .5;
       const near = gi.d < 70 && (x - cx) ** 2 + (z - cz) ** 2 < 520 * 520, kind = conifer ? 'fir' : 'leaf', full = cnt[kind] >= w.inst[kind].instanceMatrix.count;
-      put(near && !full ? kind : kind + 'L', x, gi.h - .2, z, .75 + h2 * .7, h1 * 20, hash(gx * 3, gz * 5));
+      put(near && !full ? kind : kind + 'L', x, gi.h - .2, z, .75 + h2 * .7, h1 * 20, hash(gx * 3, gz * 5), conifer && w.th.south > .5 && h2 < .55 ? .42 : 1);   // im Süden: Zypressen
     }
     const c3 = yield* placeLife(w, cx, cz, half);
     yield; c1(); c2(); c3(); w.tc = { x: cx, z: cz };
     for (const k in w.inst) { const im = w.inst[k]; im.count = cnt[k]; im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true; }
   }
 
+  const WALLS = ['#f3e3c3', '#ead2a8', '#f6efe2', '#e9c99b', '#f1e0c8'], ROOFS = ['#c0582f', '#b24c28', '#cf6a3c', '#b85a36'];
   const WALLC = ['#f6f1e4', '#efe2c4', '#f1dfd3', '#e4e8e6', '#f3e8cc', '#ffffff', '#e8d6b8'], ROOFC = ['#a3432a', '#86321f', '#5d6168', '#b0552f', '#6e3b2a', '#8f4a35'];
   function* placeLife(w, cx, cz, half) {
     const L = w.life, m4 = new T.Matrix4(), q = new T.Quaternion(), e = new T.Euler(), v = new T.Vector3(), sv = new T.Vector3(), col = new T.Color(), nr = {};
@@ -499,15 +544,16 @@
     for (let gz = gz0; gz <= gz1; gz++) for (let gx = gx0; gx <= gx1; gx++) {
       if (((gx - gx0) & 31) === 31) yield;
       if (n.wall >= L.wall.instanceMatrix.count) break;
-      const x = (gx + .2 + hash(gx + 5, gz - 9) * .6) * cell, z = (gz + .2 + hash(gx - 3, gz + 17) * .6) * cell, st = settle(x, z);
+      const x = (gx + .2 + hash(gx + 5, gz - 9) * .6) * cell, z = (gz + .2 + hash(gx - 3, gz + 17) * .6) * cell, st = settle(x, z) * (1 - .65 * w.th.alpine);
       if (st < .05 || hash(gx * 7 + 1, gz * 3 - 2) > st * .85) continue;
       const F = w.F, dRough = bil(F, F.D, x, z); if (dRough > 95 || dRough < 6) continue;
       nearRoad(w.pa, F, x, z, nr); if (nr.d < 11 || nr.d > 25 + 70 * st) continue;
-      const gi = groundInfo(w, x, z), h1 = hash(gx, gz), h2 = hash(gz, gx + 3);
+      const gi = groundInfo(w, x, z), h1 = hash(gx, gz), h2 = hash(gz, gx + 3); if (gi.h > w.th.TL || Math.abs(gi.h - nr.y) > 7) continue;
+      const sud = w.th.south > .5, WC = sud ? WALLS : WALLC, RC = sud ? ROOFS : ROOFC;
       const ry = Math.atan2(w.pa.X[nr.i] - x, w.pa.Z[nr.i] - z) + (h1 < .3 ? Math.PI / 2 : 0);
       const sx = 8 + h1 * 5, sz = 7 + h2 * 3, sy = 5.2 + (h1 > .7 ? 2.8 : h2 * 1.4), y0 = gi.h - .6;
-      put(L.wall, n.wall, x, y0, z, ry, sx, sy + .6, sz, col.set(WALLC[(h2 * WALLC.length) | 0]).convertSRGBToLinear());
-      put(L.roof, n.wall, x, y0 + sy + .6, z, ry, sx, sy * .78, sz, col.set(ROOFC[(h1 * 7.3 % 1 * ROOFC.length) | 0]).convertSRGBToLinear());
+      put(L.wall, n.wall, x, y0, z, ry, sx, sy + .6, sz, col.set(WC[(h2 * WC.length) | 0]).convertSRGBToLinear());
+      put(L.roof, n.wall, x, y0 + sy + .6, z, ry, sx, sy * .78, sz, col.set(RC[(h1 * 7.3 % 1 * RC.length) | 0]).convertSRGBToLinear());
       n.wall++;
     }
     // entlang der Straße: Leitpfosten (außerorts, alle 50 m) und Weidezäune
@@ -621,6 +667,65 @@
     W.cam.setViewOffset(wd, ht, 0, ht * .07, wd, ht); }                           // Bildmitte über die Anzeigen unten heben
   addEventListener('resize', resize);
 
+  /* ---------- Echtes Gelände: Terrarium-Höhenkacheln (AWS Open Data, frei, ohne Anmeldung) ---------- */
+  // Kacheln werden in IndexedDB zwischengespeichert, beim zweiten Mal geht es auch offline.
+  const DEMURL = k => `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${k}.png`, TILES = new Map();
+  const tX = (lon, z) => (lon + 180) / 360 * 2 ** z;
+  const tY = (lat, z) => { const a = lat * Math.PI / 180; return (1 - Math.log(Math.tan(a) + 1 / Math.cos(a)) / Math.PI) / 2 * 2 ** z; };
+  function tilesFor(pts, z, buf) {   // alle Kacheln im Korridor ±buf Meter um die Strecke
+    const set = new Set(), n = 2 ** z, st = Math.max(1, Math.floor(pts.length / 5000));
+    for (let i = 0; i < pts.length; i += st) {
+      const la = pts[i][0], lo = pts[i][1], dla = buf / 110540, dlo = buf / (111320 * Math.cos(la * Math.PI / 180));
+      for (let x = Math.floor(tX(lo - dlo, z)); x <= Math.floor(tX(lo + dlo, z)); x++) for (let y = Math.floor(tY(la + dla, z)); y <= Math.floor(tY(la - dla, z)); y++) set.add(z + '/' + ((x % n + n) % n) + '/' + y);
+    }
+    return [...set];
+  }
+  const kvGet = k => typeof DB !== 'undefined' && DB.db ? idbTx('kv', 'readonly', t => t.objectStore('kv').get(k)).then(r => r.result).catch(() => null) : Promise.resolve(null);
+  const kvPut = (k, v) => { if (typeof DB !== 'undefined' && DB.db) idbTx('kv', 'readwrite', t => t.objectStore('kv').put(v, k)).catch(() => { }); };
+  async function decode(buf) {
+    const blob = new Blob([buf], { type: 'image/png' }); let img;
+    if (window.createImageBitmap) img = await createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+    else { img = new Image(); const u = URL.createObjectURL(blob); img.src = u; await img.decode(); URL.revokeObjectURL(u); }
+    const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(img, 0, 0);
+    const d = g.getImageData(0, 0, 256, 256).data, h = new Float32Array(65536);
+    for (let i = 0; i < 65536; i++) h[i] = d[i * 4] * 256 + d[i * 4 + 1] + d[i * 4 + 2] / 256 - 32768;
+    return h;
+  }
+  async function getTile(k) {
+    if (TILES.has(k)) return;
+    let buf = await kvGet('dem:' + k);
+    if (!buf) {
+      const ac = new AbortController(), to = setTimeout(() => ac.abort(), 15000);
+      try { const res = await fetch(DEMURL(k), { signal: ac.signal }); if (!res.ok) throw new Error('HTTP ' + res.status); buf = await res.arrayBuffer(); } finally { clearTimeout(to); }
+      kvPut('dem:' + k, buf);
+    }
+    TILES.set(k, await decode(buf));
+    while (TILES.size > 220) TILES.delete(TILES.keys().next().value);
+  }
+  async function loadKeys(keys, prog) {
+    if (!keys.length) return null;
+    const q = keys.slice(); let done = 0, fail = 0;
+    const worker = async () => { while (q.length) { const k = q.shift(); try { await getTile(k); } catch (e) { fail++; } done++; prog && prog(done, keys.length); } };
+    await Promise.all(Array.from({ length: 6 }, worker));
+    if (fail > keys.length * .25) return null;
+    const lv = [...new Set(keys.map(k => +k.split('/')[0]))].sort((a, b) => b - a);   // feinste Kacheln zuerst
+    return (lat, lon) => {
+      for (const z of lv) {
+        const fx = tX(lon, z), fy = tY(lat, z), X = Math.floor(fx), Y = Math.floor(fy), h = TILES.get(z + '/' + X + '/' + Y); if (!h) continue;
+        const px = Math.min(254.999, Math.max(0, (fx - X) * 256 - .5)), py = Math.min(254.999, Math.max(0, (fy - Y) * 256 - .5)), ix = px | 0, iy = py | 0, ax = px - ix, ay = py - iy, k = iy * 256 + ix;
+        return (h[k] * (1 - ax) + h[k + 1] * ax) * (1 - ay) + (h[k + 256] * (1 - ax) + h[k + 257] * ax) * ay;
+      }
+      return null;
+    };
+  }
+  // Nahbereich fein (z12, ~25 m), Umgebung bis 4,5 km gröber; sehr lange Routen eine Stufe gröber
+  function loadDEM(r, prog) {
+    let near = tilesFor(r.pts, 12, 1500), far = tilesFor(r.pts, 11, 4500);
+    if (near.length > 70) near = [];
+    if (far.length > 40) { far = tilesFor(r.pts, 10, 4500); if (far.length > 40) far = []; }
+    return loadKeys([...near, ...far], prog);
+  }
+
   /* ---------- Umsehen per Finger oder Maus ---------- */
   const LOOK = { on: false, yaw: 0, pitch: 0, x: 0, y: 0, id: null };
   { const pl = document.getElementById('player');
@@ -638,13 +743,22 @@
   async function show(route) {
     const host = document.getElementById('pl3dWrap'), pl = document.getElementById('player');
     if (!route || mode() === 'off') { dispose(); pl.classList.remove('v3d'); return; }
-    pl.classList.add('v3d', 'v3dload');
+    pl.classList.add('v3d', 'v3dload'); pl.dataset.load = '🏔 3D-Welt wird gebaut …';
     if (W && W.r === route) { W.camP = null; pl.classList.remove('v3dload'); return; }
     dispose();
     try {
       T = await loadThree(); if (!P || P.route !== route || mode() === 'off') return;
+      let dem = null;
+      if (S.dem3d !== false) {
+        pl.dataset.load = '⛰ Echtes Gelände wird geladen …';
+        try { dem = await loadDEM(route, (a, b) => { pl.dataset.load = `⛰ Echtes Gelände: ${Math.round(a / b * 100)} %`; }); } catch (e) { console.warn(e); }
+        if (!P || P.route !== route || mode() === 'off') return;
+        if (!dem) toast('Geländedaten nicht erreichbar – Landschaft wird aus der GPX-Datei erzeugt', 3000);
+        pl.dataset.load = '🏔 3D-Welt wird gebaut …';
+      }
       await new Promise(r => setTimeout(r, 30));
-      const w = buildWorld(route, host); w.d = P.dist || 0; w.on = true; resize(); w.lastT = performance.now(); w.raf = requestAnimationFrame(frame);
+      if (W) return;
+      const w = buildWorld(route, host, dem); w.d = P.dist || 0; w.on = true; resize(); w.lastT = performance.now(); w.raf = requestAnimationFrame(frame);
     } catch (e) {
       console.error(e); dispose(); pl.classList.remove('v3d'); S.view3d = 'off'; label();
       toast('3D nicht verfügbar: ' + (e.message || e), 3500);
@@ -652,6 +766,8 @@
   }
   window.W3D = {
     _w: () => W,
+    // Höhen für GPX-Punkte aus dem Geländemodell (für Routen ohne Höhendaten)
+    async elevations(pts, prog) { let k = tilesFor(pts, 12, 150); if (k.length > 90) k = tilesFor(pts, 11, 150); const s = await loadKeys(k, prog); return s ? pts.map(p => s(p[0], p[1])) : null; },
     open(route) {
       const b = document.getElementById('pl3d'); if (b) b.style.display = route ? '' : 'none';
       label(); show(route);

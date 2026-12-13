@@ -120,7 +120,7 @@
     const after = JSON.stringify([S.log.length, S.custom.length, S.ftp, S.weight, Object.keys(S.plan).length, ROUTES.length]);
     return changed || before !== after || newer;
   }
-  const SETK = ['ftp', 'weight', 'goal', 'vgear', 'gear', 'gen', 'clickMap', 'zone', 'month', 'voice', 'speedSrc', 'road', 'cDur'];
+  const SETK = ['ftp', 'weight', 'goal', 'vgear', 'gear', 'gen', 'clickMap', 'zone', 'month', 'voice', 'speedSrc', 'road', 'cDur', 'dem3d'];
   const setSig = () => JSON.stringify(SETK.map(k => S[k] ?? null));
   let lastSig = null;
   function noteSettings() { const g = setSig(); if (lastSig != null && g !== lastSig) S.setAt = Date.now(); lastSig = g; }

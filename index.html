@@ -310,7 +310,7 @@ h2,h3,.logo{letter-spacing:-.02em}h2{font-size:24px}h3{font-size:17px;font-weigh
 @media(min-width:620px) and (max-width:1000px){.plan{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:480px){#cDur{flex-wrap:nowrap;width:100%}#cDur button{flex:1;padding:7px 2px;font-size:12.5px}#devBtn{white-space:nowrap}}
 @media(max-width:700px){.d-sug,.d-ready{grid-column:1/-1}.d-t{grid-column:span 3}.d-t.foc3{grid-column:1/-1}.d-ready svg{width:140px}.wk{grid-template-columns:repeat(7,minmax(92px,1fr));overflow-x:auto}}
-#player.v3dload::after{content:"🏔 3D-Welt wird gebaut …";position:fixed;left:50%;top:45%;transform:translate(-50%,-50%);z-index:2;background:#fff;color:var(--text);padding:12px 20px;border-radius:12px;font-weight:600}
+#player.v3dload::after{content:attr(data-load);position:fixed;left:50%;top:45%;transform:translate(-50%,-50%);z-index:2;background:#fff;color:var(--text);padding:12px 20px;border-radius:12px;font-weight:600}
 @media print{
   @page{margin:12mm}
   html,body{background:#fff!important;color:#111}
@@ -942,7 +942,7 @@ function parseGpx(txt,fname){
   const doc=new DOMParser().parseFromString(txt,'application/xml');if(doc.querySelector('parsererror'))throw new Error('GPX nicht lesbar');
   let pts=[...doc.getElementsByTagName('trkpt')];if(!pts.length)pts=[...doc.getElementsByTagName('rtept')];if(pts.length<2)throw new Error('Keine Trackpunkte');
   let raw=pts.map(p=>{const e=p.getElementsByTagName('ele')[0];return[+p.getAttribute('lat'),+p.getAttribute('lon'),e?+e.textContent:NaN]}).filter(p=>isFinite(p[0])&&isFinite(p[1]));
-  const hasEle=raw.some(p=>isFinite(p[2]));raw.forEach(p=>{if(!isFinite(p[2]))p[2]=0});
+  const fe=raw.filter(p=>isFinite(p[2])).map(p=>p[2]),hasEle=fe.length>0&&Math.max(...fe)-Math.min(...fe)>.5;raw.forEach(p=>{if(!isFinite(p[2]))p[2]=0});
   // Distanz & Ausdünnen (≥ 15 m Abstand)
   const out=[[...raw[0],0]];let acc=0;
   for(let i=1;i<raw.length;i++){const d=hav(raw[i-1],raw[i]);acc+=d;if(acc-out[out.length-1][3]>=15||i===raw.length-1)out.push([...raw[i],acc])}
@@ -972,6 +972,17 @@ function routeWorkout(r,style='ausdauer',wucd=true){
   return{id:'route:'+r.id,name:r.name,cat:'Route',desc:`${STYLES[style].n} · ${de(r.dist/1000)} km · ${r.up} Hm`,segs,route:r.id};
 }
 const getRoute=id=>ROUTES.find(r=>r.id===id);
+// alte Importe: GPX mit lauter gleichen Höhen (z. B. 0) als „ohne Höhen“ werten
+function fixEle(){for(const r of ROUTES)if(r.hasEle&&!r.demEle&&r.pts&&r.pts.length>2){let a=1e9,b=-1e9;for(const p of r.pts){a=Math.min(a,p[2]);b=Math.max(b,p[2])}if(b-a<=.5)r.hasEle=false}}
+// GPX ohne Höhen: Höhen aus dem freien Geländemodell holen, glätten wie beim Import und dauerhaft speichern
+async function demElevation(r){const b=$('#rEle'),lab=t=>{if(b)b.textContent=t};if(b)b.disabled=true;lab('⛰ Lade Geländedaten …');
+  try{const e=window.W3D&&await W3D.elevations(r.pts,(a,n)=>lab(`⛰ Lade Geländedaten ${Math.round(a/n*100)} %`));
+    if(!e||e.filter(v=>v==null).length>e.length*.05)throw new Error('unvollständig');
+    let last=e.find(v=>v!=null);const raw=e.map(v=>v==null?last:(last=v)),p=r.pts;
+    const sm=p.map((q,i)=>{let s=0,n=0;for(let j=i;j>=0&&q[3]-p[j][3]<=120;j--){s+=raw[j];n++}for(let j=i+1;j<p.length&&p[j][3]-q[3]<=120;j++){s+=raw[j];n++}return s/n});
+    p.forEach((q,i)=>q[2]=+sm[i].toFixed(1));let up=0;for(let i=1;i<p.length;i++)up+=Math.max(0,p[i][2]-p[i-1][2]);
+    r.up=Math.round(up);r.hasEle=true;r.demEle=true;delete CLIMBS[r.id];saveRoutes();renderRoutes();toast(`✔ Höhendaten ergänzt: ${r.up.toLocaleString('de-DE')} Hm`,3000)}
+  catch(err){console.warn(err);toast('Geländedaten nicht ladbar – Internetverbindung prüfen',3000);if(b){b.disabled=false;lab('⛰ Höhen aus Geländemodell ergänzen')}}}
 let selRoute=null;
 dropZone($('#gDrop'),$('#gFile'),async files=>{for(const f of files){try{const r=parseGpx(await f.text(),f.name);ROUTES.push(r);selRoute=r.id;toast(`✔ ${r.name}: ${de(r.dist/1000)} km, ${r.up} Hm`);if(!r.hasEle)toast('Hinweis: GPX ohne Höhendaten – alles flach',3500)}catch(e){toast(`${f.name}: ${e.message}`,3500)}}saveRoutes();renderRoutes()});
 function elevSVG(r,h=80,w=1000){const p=r.pts,mn=Math.min(...p.map(x=>x[2])),mx=Math.max(...p.map(x=>x[2])),rg=Math.max(30,mx-mn);
@@ -1023,7 +1034,7 @@ async function drawRouteMap(el,r){try{const Lf=await loadLeaflet();if(!el.isConn
   Lf.circleMarker(ll[0],{radius:7,color:'#fff',weight:2,fillColor:'#22c55e',fillOpacity:1}).addTo(m).bindTooltip('Start');
   Lf.circleMarker(ll[ll.length-1],{radius:7,color:'#111',weight:2,fillColor:'#fff',fillOpacity:1}).addTo(m).bindTooltip('Ziel');
   m.fitBounds(line.getBounds(),{padding:[18,18]})}catch(e){console.warn(e)}}
-function renderRoutes(){
+function renderRoutes(){fixEle();
   if(RMAP){try{RMAP.remove()}catch(e){}RMAP=null}
   const q=($('#rSearch').value||'').trim().toLowerCase(),so=S.routeSort||'neu';$('#rSort').value=so;$('#routeTools').style.display=ROUTES.length>1?'':'none';
   const cmp={neu:(a,b)=>(b.r.added||0)-(a.r.added||0)||b.i-a.i,zuletzt:(a,b)=>b.st.last-a.st.last||b.i-a.i,name:(a,b)=>a.r.name.localeCompare(b.r.name,'de'),km:(a,b)=>b.r.dist-a.r.dist,hm:(a,b)=>b.r.up-a.r.up}[so]||(()=>0);
@@ -1040,15 +1051,18 @@ function renderRoutes(){
    <div style="flex:1;min-width:240px"><div class="kv"><span class="mut">Distanz</span><b>${de(r.dist/1000)} km</b><span class="mut">Höhenmeter</span><b>${r.up} Hm</b><span class="mut">Höhe</span><b>${Math.round(e.mn)}–${Math.round(e.mx)} m</b><span class="mut">steilster Abschnitt</span><b>${de(maxG)} %</b><span class="mut">Anstiege</span><b>${cl.length||'–'}</b><span class="mut">geschätzte Dauer</span><b>${fmtMin(mt.dur)}</b><span class="mut">TSS / IF</span><b>${mt.tss} / ${mt.if.toFixed(2)}</b>${rs.n?`<span class="mut">gefahren</span><b>${rs.n}×${rs.best?` · 🏆 ${fmt(rs.best)}`:''}</b>`:''}</div>
     <label class="lb" style="margin-top:12px">Grund-Intensität im Flachen</label><select class="f" id="rStyle">${Object.entries(STYLES).map(([k,v])=>`<option value="${k}" ${k===style?'selected':''}>${v.n} (${Math.round(v.b*100)} % FTP)</option>`).join('')}</select>
     <label class="lb" style="margin-top:10px">Untergrund (Rollwiderstand)</label><select class="f" id="rRoad">${Object.entries(ROADS).map(([k,v])=>`<option value="${k}" ${v===ROAD()?'selected':''}>${v.n} · ${Math.round((()=>{const o=S.road;S.road=k;const x=speedAt(S.ftp*.65,0)*3.6;S.road=o;return x})())} km/h bei ${Math.round(S.ftp*.65)} W</option>`).join('')}</select>
-    <label style="display:flex;gap:8px;align-items:center;margin-top:10px;font-size:14px"><input type="checkbox" id="rWucd" ${S.routeWucd!==false?'checked':''}> 5 min Ein- und Ausfahren</label></div></div>
+    <label style="display:flex;gap:8px;align-items:center;margin-top:10px;font-size:14px"><input type="checkbox" id="rDem" ${S.dem3d!==false?'checked':''}> 3D: echtes Gelände laden (kostenlos, einmalig 1–10 MB je Route)</label>
+    <label style="display:flex;gap:8px;align-items:center;margin-top:6px;font-size:14px"><input type="checkbox" id="rWucd" ${S.routeWucd!==false?'checked':''}> 5 min Ein- und Ausfahren</label></div></div>
    <div class="mut" style="font-size:12px;margin-top:12px">Höhenprofil${cl.length?' · farbig: Anstiege':''}</div><svg class="prof" style="height:90px" viewBox="${e.vb}" preserveAspectRatio="none">${climbRects(r,90)}<path d="${e.d}" fill="#a9c3d3"/></svg>
    <div class="mut" style="font-size:12px;margin-top:8px">Watt-Ziele daraus (bergauf mehr, bergab weniger)</div><svg class="prof" viewBox="${pr.vb}" preserveAspectRatio="none">${pr.inner}</svg>
-   ${cl.length?`<h3 style="margin:16px 0 4px">⛰ Anstiege</h3>${cl.map((c,k)=>`<div class="logrow"><div><span class="climb-tag" style="background:${c.cat.c}">${c.cat.n}</span> <b>km ${de(c.d0/1000)} – ${de(c.d1/1000)}</b><div class="mut" style="font-size:13px">${de(c.len/1000)} km · Ø ${de(c.avg)} % · max ${de(c.max)} % · ${c.gain} Hm</div></div><button class="btn sm" data-climb="${k}">✂ nur diesen fahren</button></div>`).join('')}`:r.hasEle?'':'<p class="mut" style="font-size:13px">Diese GPX-Datei hat keine Höhendaten – daher keine Anstiege.</p>'}
+   ${cl.length?`<h3 style="margin:16px 0 4px">⛰ Anstiege</h3>${cl.map((c,k)=>`<div class="logrow"><div><span class="climb-tag" style="background:${c.cat.c}">${c.cat.n}</span> <b>km ${de(c.d0/1000)} – ${de(c.d1/1000)}</b><div class="mut" style="font-size:13px">${de(c.len/1000)} km · Ø ${de(c.avg)} % · max ${de(c.max)} % · ${c.gain} Hm</div></div><button class="btn sm" data-climb="${k}">✂ nur diesen fahren</button></div>`).join('')}`:r.hasEle?'':'<div class="hint" style="background:var(--sky);border-color:#b9dcf7;color:var(--text)">Diese GPX-Datei hat keine Höhendaten – daher flach und ohne Anstiege. <button class="btn sm" id="rEle" style="margin-left:6px">⛰ Höhen aus Geländemodell ergänzen</button></div>'}
    <div class="row" style="margin-top:14px"><span class="mut" style="font-size:13px">Teilstück von km</span><input class="f" id="rA" type="number" step="0.1" min="0" style="width:90px" value="0"><span class="mut" style="font-size:13px">bis km</span><input class="f" id="rB" type="number" step="0.1" min="0" style="width:90px" value="${(r.dist/1000).toFixed(1)}"><button class="btn sm" id="rSub">✂ als eigene Route speichern</button></div>
    <div class="howto" style="margin-top:10px">Im Player wählst du oben: <b>ERG</b> – der KICKR hält die Watt-Ziele, dein Tempo folgt aus deiner echten Leistung – oder <b>Steigung</b> – der KICKR simuliert die echte Steigung und du schaltest selbst. Anstiege werden 500 m vorher angesagt.</div>
    <div class="row" style="margin-top:12px"><button class="btn pri" id="rGo">▶ Route fahren</button><button class="btn" id="rZwo">⬇ als .zwo für Zwift</button></div></div>`;
   drawRouteMap($('#rMap'),r);
   $('#rStyle').onchange=e=>{S.routeStyle=e.target.value;save();renderRoutes()};
+  $('#rDem').onchange=e=>{S.dem3d=e.target.checked;save()};
+  if($('#rEle'))$('#rEle').onclick=()=>demElevation(r);
   $('#rRoad').onchange=e=>{S.road=e.target.value;save();renderRoutes()};
   $('#rWucd').onchange=e=>{S.routeWucd=e.target.checked;save();renderRoutes()};
   $('#rGo').onclick=()=>startPlayer(w);
