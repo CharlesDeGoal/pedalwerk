@@ -327,7 +327,11 @@ h2,h3,.logo{letter-spacing:-.02em}h2{font-size:24px}h3{font-size:17px;font-weigh
 .wkp-bar{flex:1;height:8px;background:#d5e1ea;border-radius:6px;overflow:hidden}.wkp-bar i{display:block;height:100%;width:0;background:var(--acc)}
 .wkp-msg{align-self:flex-start;margin:8px 12px 0;padding:4px 12px;background:rgba(255,255,255,.88);border-radius:10px;font-size:13.5px;box-shadow:var(--sh)}.wkp-msg:empty{display:none}
 .wkp-spacer{flex:1}
-.wkp-ctl{display:flex;justify-content:center;padding:4px 16px max(10px,env(safe-area-inset-bottom))}
+.wkp-ctl{display:flex;justify-content:center;gap:10px;padding:4px 16px max(10px,env(safe-area-inset-bottom))}
+.btn.wk-stop{background:#d62f2f;color:#fff;border-color:#b02020;font-weight:800;letter-spacing:.04em;min-width:130px}
+.wk-prog{border-color:rgba(214,47,47,.45)!important}.wk-prog .big{font-size:clamp(26px,5vw,40px);font-weight:800;line-height:1.1}
+.wk-steps{display:flex;gap:2px;height:22px;margin:8px 0;border-radius:6px;overflow:hidden}.wk-steps i{display:block;height:100%;background:#cfd8e2;opacity:.9}.wk-steps i.on{outline:2px solid var(--text);z-index:1}
+.wk-stop.huge{font-size:20px;padding:14px 26px}
 @media(max-width:700px){.wkp-tiles .wt small{display:none}}
 #player.v3dload::after{content:attr(data-load);position:fixed;left:50%;top:45%;transform:translate(-50%,-50%);z-index:2;background:#fff;color:var(--text);padding:12px 20px;border-radius:12px;font-weight:600}
 @media print{
@@ -531,15 +535,15 @@ h2,h3,.logo{letter-spacing:-.02em}h2{font-size:24px}h3{font-size:17px;font-weigh
   <div class="wkp-hud wkp-top"><button class="btn sm" id="wkpX" title="Schließen (die Aufzeichnung läuft weiter)" aria-label="Schließen">✕</button><div class="wkp-name" id="wkpName"></div><button class="btn sm" id="wk3d" title="Ansicht wechseln">🏔 3D</button></div>
   <div class="wkp-hud wkp-tiles">
     <div class="wt"><span>Tempo</span><b id="wkpV">–</b><small>km/h</small></div>
-    <div class="wt"><span>Strecke</span><b id="wkpD">0,00</b><small>von <em id="wkpTot"></em> km</small></div>
+    <div class="wt"><span>Strecke</span><b id="wkpD">0,00</b><small id="wkpDs">von <em id="wkpTot"></em> km</small></div>
     <div class="wt"><span>Zeit</span><b id="wkpT">0:00</b><small>in Bewegung</small></div>
     <div class="wt"><span>Puls</span><b id="wkpH">–</b><small>bpm</small></div>
-    <div class="wt"><span>Steigung</span><b id="wkpG">0,0</b><small>% laut Route</small></div>
+    <div class="wt"><span id="wkpGl">Steigung</span><b id="wkpG">0,0</b><small id="wkpGs">% laut Route</small></div>
   </div>
   <div class="wkp-hud wkp-prog"><div class="wkp-bar"><i id="wkpBar"></i></div><b id="wkpPct">0 %</b></div>
   <div class="wkp-hud wkp-msg" id="wkpMsg"></div>
   <div class="wkp-spacer"></div>
-  <div class="wkp-hud wkp-ctl"><button class="btn pri" id="wkpEnd">Beenden &amp; speichern</button></div>
+  <div class="wkp-hud wkp-ctl"><button class="btn wk-stop" id="wkpStop" style="display:none">■ STOPP</button><button class="btn pri" id="wkpEnd">Beenden &amp; speichern</button></div>
 </div>
 <script src="pedalwerk-3d.js"></script>
 <script>
@@ -1695,7 +1699,8 @@ function peerWire(rerender){
 // (Geschwindigkeit ist die Ausnahme: sie fehlt, wenn Bit 0 gesetzt ist). Geschwindigkeit in 1/100 km/h, Strecke in m (3 Byte),
 // Steigung in 1/10 %. Die Größe der Pace-Felder (Bit 5/6) ist in den geprüften Quellen widersprüchlich – deshalb wird die
 // Paketlänge geprüft und beide Varianten werden ausprobiert.
-const WK={dev:null,svcs:[],raw:[],info:[],errs:[],subs:[],all:true,count:0,t0:0,last:0,speed:null,dist:null,incl:null,kcal:null,power:null,hr:null,hrAt:0,elapsed:null,p:null,fmt:'',pk:'',rec:null,lastId:null,fs:null,fsBuf:[],fsPk:'',fsN:0,st:''};
+const WK={dev:null,svcs:[],raw:[],info:[],errs:[],subs:[],all:true,count:0,t0:0,last:0,speed:null,dist:null,incl:null,kcal:null,power:null,hr:null,hrAt:0,elapsed:null,p:null,fmt:'',pk:'',rec:null,lastId:null,fs:null,fsBuf:[],fsPk:'',fsN:0,st:'',cp:null,rng:null,ctlOk:false,cpWait:null,cpQ:null,cpNoAck:false,tgt:null,rampTok:0,prog:null};
+if(S.wkMax==null)S.wkMax=13.5;
 const WKL=()=>S.walks||(S.walks=[]);
 const WK_OPT=['1800','180a','180f','180d','1826','1814','fe00','fff0','ffe0','ffd0','ffc0','ffb0','fee0'].map(x=>`0000${x}-0000-1000-8000-00805f9b34fb`);
 const wkHex=dv=>[...new Uint8Array(dv.buffer,dv.byteOffset,dv.byteLength)].map(b=>b.toString(16).padStart(2,'0')).join(' ');
@@ -1754,15 +1759,17 @@ function wkData(cu,dv){
     if(r.speed!=null)WK.speed=r.speed;if(r.dist!=null)WK.dist=r.dist;if(r.incl!=null)WK.incl=r.incl;if(r.kcal!=null)WK.kcal=r.kcal;
     if(r.power!=null)WK.power=r.power;if(r.elapsed!=null)WK.elapsed=r.elapsed;if(r.hr){WK.hr=r.hr;WK.hrAt=now}WK.last=now;return}
   if(cu==='2a37'){const f=dv.getUint8(0);WK.hr=f&1?dv.getUint16(1,true):dv.getUint8(1);WK.hrAt=now;return}
+  if(cu==='2ad9'){const a=new Uint8Array(dv.buffer,dv.byteOffset,dv.byteLength);if(a[0]===0x80&&WK.cpWait&&a[1]===WK.cpWait.op)WK.cpWait.done(a[2]);return}
   if(cu==='fff1'&&wkFsFeed(dv))return;
   if(cu==='2ad3'&&dv.byteLength>=2){const v=dv.getUint8(1);WK.st='Trainingsstatus: '+(WK_FTMS_ST[v]||v)}
+  if(cu==='2ada'&&dv.byteLength>=1&&WK.prog&&!WK.prog.self&&(dv.getUint8(0)===3||(dv.getUint8(0)===2&&!WK.prog.paused)))wkProgAbort(dv.getUint8(0)===3?'Sicherheitsschlüssel gezogen – Intervall beendet':'Band am Gerät gestoppt – Intervall beendet',true);
   if(cu==='2ada'&&dv.byteLength>=1){const c=dv.getUint8(0);WK.st=c===4?'Band gestartet':c===2?(dv.byteLength>1&&dv.getUint8(1)===2?'Band pausiert':'Band gestoppt'):WK.st}
   WK.raw.push({t:Math.round((now-WK.t0)/100)/10,u:cu,h:wkHex(dv)});if(WK.raw.length>120)WK.raw.shift()}
 const wkRead=c=>Promise.race([c.readValue(),wait(3000).then(()=>{throw new Error('Zeitüberschreitung')})]);
 async function wkSetup(dev){
   const srv=await btStep('Verbinden',dev.gatt.connect());
   let svcs=[];try{svcs=await srv.getPrimaryServices()}catch(e){console.warn('Laufband Dienste',e)}
-  WK.svcs=[];WK.info=[];WK.errs=[];WK.subs=[];WK.count=0;WK.t0=performance.now();WK.last=0;WK.p=null;WK.fmt='';WK.pk='';WK.raw=[];WK.fs=null;WK.fsBuf=[];WK.fsPk='';WK.fsN=0;WK.st='';
+  WK.svcs=[];WK.info=[];WK.errs=[];WK.subs=[];WK.count=0;WK.t0=performance.now();WK.last=0;WK.p=null;WK.fmt='';WK.pk='';WK.raw=[];WK.fs=null;WK.fsBuf=[];WK.fsPk='';WK.fsN=0;WK.st='';WK.cp=null;WK.rng=null;WK.ctlOk=false;WK.cpWait=null;WK.cpQ=null;WK.tgt=null;
   WK.speed=WK.dist=WK.incl=WK.kcal=WK.power=WK.hr=WK.elapsed=null;
   for(const s of svcs){const o={uuid:wkShort(s.uuid),chars:[]};
     try{for(const c of await s.getCharacteristics())o.chars.push({uuid:wkShort(c.uuid),props:Object.keys(c.properties||{}).filter(k=>c.properties[k]),ch:c})}catch(e){o.err=String(e&&e.message||e)}
@@ -1770,17 +1777,21 @@ async function wkSetup(dev){
   WK.dev=dev;
   for(const s of WK.svcs){
     if(s.uuid==='180a')for(const c of s.chars)if(c.props.includes('read')){try{const v=await wkRead(c.ch);WK.info.push(c.uuid+': '+new TextDecoder().decode(v).replace(/[^\x20-\x7e]/g,'?'))}catch(e){}}
-    if(s.uuid==='1826')for(const c of s.chars)if(c.uuid==='2acc'){try{WK.info.push('FTMS-Funktionen (2acc): '+wkHex(await wkRead(c.ch)))}catch(e){}}}
+    if(s.uuid==='1826')for(const c of s.chars)if(c.uuid==='2acc'){try{WK.info.push('FTMS-Funktionen (2acc): '+wkHex(await wkRead(c.ch)))}catch(e){}}
+    if(s.uuid==='1826')for(const c of s.chars){if(c.uuid==='2ad9'&&c.props.includes('write'))WK.cp=c.ch;
+      if(c.uuid==='2ad4'){try{const v=await wkRead(c.ch);if(v.byteLength>=6){WK.rng={min:v.getUint16(0,true)/100,max:v.getUint16(2,true)/100,step:v.getUint16(4,true)/100||.1};WK.info.push(`Tempobereich (2ad4): ${de(WK.rng.min,1)}–${de(WK.rng.max,1)} km/h, Schritt ${de(WK.rng.step,1)}`)}}catch(e){}}}}
   for(const s of WK.svcs){if(s.uuid==='1801')continue;
     for(const c of s.chars){if(!(c.props.includes('notify')||c.props.includes('indicate')))continue;
-      if(['2acd','2a37','fff1','2ada','2ad3'].includes(c.uuid)||WK.all){try{onceListen(c.ch,e=>wkData(c.uuid,e.target.value));await c.ch.startNotifications();WK.subs.push(c.uuid)}catch(e){WK.errs.push(c.uuid+': '+(e&&e.message||e))}}}}
+      if(['2acd','2a37','fff1','2ada','2ad3','2ad9'].includes(c.uuid)||WK.all){try{onceListen(c.ch,e=>wkData(c.uuid,e.target.value));await c.ch.startNotifications();WK.subs.push(c.uuid)}catch(e){WK.errs.push(c.uuid+': '+(e&&e.message||e))}}}}
   renderWalk()}
 async function wkConnect(){
   if(!navigator.bluetooth)return btHelp();
   try{const dev=await btStep('Gerätesuche',navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:WK_OPT}));
     dev._pwManual=false;
-    if(!dev._pwD){dev._pwD=1;dev.addEventListener('gattserverdisconnected',()=>{if(WK.dev===dev)WK.dev=null;renderWalk();
-      if(dev._pwManual)return toast('Laufband getrennt');toast('Laufband-Verbindung weg – verbinde neu…',3000);autoReconnect(dev,'Laufband',wkSetup,()=>!WK.dev)})}
+    if(!dev._pwD){dev._pwD=1;dev.addEventListener('gattserverdisconnected',()=>{if(WK.dev===dev)WK.dev=null;
+      if(WK.prog){dev._pwWarn=true;wkProgAbort('',true)}renderWalk();
+      const warn=dev._pwWarn;dev._pwWarn=false;const wt='⚠ Verbindung zum Band verloren – das Band läuft eventuell weiter! Bitte am Band oder mit der Fernbedienung stoppen.';
+      if(dev._pwManual)return toast(warn?wt:'Laufband getrennt',warn?9000:2500);toast(warn?wt+' Verbinde neu …':'Laufband-Verbindung weg – verbinde neu…',warn?9000:3000);autoReconnect(dev,'Laufband',wkSetup,()=>!WK.dev)})}
     toast('Verbinde…');await wkSetup(dev);toast(`✔ ${dev.name||'Laufband'} verbunden`);
   }catch(e){if(e&&e.name==='NotFoundError')return toast('Abgebrochen');btHelp(e)}}
 function wkVerdict(){
@@ -1807,6 +1818,9 @@ function wkInsights(w){
     o.push(Math.abs(d)<3?`Tempo wie sonst: dein Schnitt der letzten ${Math.min(10,pr.length)} Einheiten liegt bei ${de(m,1)} km/h.`:`${de(Math.abs(d),0)} % ${d>0?'schneller':'langsamer'} als dein Schnitt der letzten ${Math.min(10,pr.length)} Einheiten (${de(m,1)} km/h).`)}
   else o.push('Ab drei gespeicherten Einheiten vergleiche ich dein Tempo mit deinem eigenen Schnitt.');
   if(pr.length){if(w.dist>Math.max(...pr.map(x=>x.dist)))o.push('🏆 Weiteste Strecke bisher.');if(w.dur>Math.max(...pr.map(x=>x.dur)))o.push('🏆 Längste Einheit bisher.')}
+  if(w.plan)o.push(`Intervall: ${esc(w.plan)}.`);
+  if(w.laps&&w.laps.length)o.push(`${w.laps.length} Stadionrunde${w.laps.length===1?'':'n'}, schnellste ${wkLapT(Math.min(...w.laps))}${w.laps.length>1?`, Schnitt ${wkLapT(w.laps.reduce((a,x)=>a+x,0)/w.laps.length)}`:''}.`);
+  {const pr=wkPeer();if(pr&&w.avgV<6.5){const d=(w.avgV/pr.kmh-1)*100;o.push(`Im Vergleich: normales Gehtempo ${pr.sx} ${pr.ag} ${de(pr.kmh,1)} km/h – du warst ${Math.abs(d)<3?'etwa gleich schnell':`${de(Math.abs(d),0)} % ${d>0?'schneller':'langsamer'}`}.`)}}
   if(w.hr)o.push(`Ø Puls ${w.hr} (max ${w.hrMax}).`);
   const wk=weekKey(w.date),W=WKL().filter(x=>weekKey(x.date)===wk);
   o.push(`Diese Woche: ${W.length} Einheit${W.length===1?'':'en'}, ${de(W.reduce((a,x)=>a+x.dist,0)/1000,1)} km, ${Math.round(W.reduce((a,x)=>a+x.dur,0)/60)} min.`);
@@ -1817,6 +1831,7 @@ function wkSave(){
   if(R.mov<30||dist<10){WK.rec=null;renderWalk();return toast('Zu kurz – nicht gespeichert',3000)}
   const e={id:uid(),date:R.start,dur:R.mov,wall:R.wall,dist,avgV:R.sumV/R.mov,maxV:R.maxV,hr:R.hn?Math.round(R.hs/R.hn):null,hrMax:R.hn?R.hMax:null,dev:WK.dev?WK.dev.name||'':'',src:R.hasD?'Band':'Tempo'};
   if(R.kc>0)e.kcal=Math.round(R.kc);
+  if(R.plan)e.plan=R.plan;if(R.stadium){e.rname='Stadion';if(R.laps&&R.laps.length)e.laps=R.laps.map(x=>Math.round(x*10)/10)}
   if(R.route){e.route=R.route.id;e.rname=R.route.name}WKL().push(e);
   if(R.s&&R.s.t.length){const q=R.s;if(!q.rd.some(x=>x!=null))delete q.rd;if(!q.hr.some(x=>x))delete q.hr;putStream(e.id,{start:R.start,walk:1,...q})}
   save();WK.rec=null;WK.lastId=e.id;renderWalk();toast('Laufband-Einheit gespeichert',2500)}
@@ -1858,7 +1873,171 @@ function wkToGarmin(e){
    Die Einheit erscheint als ${(e.avgV||0)<6.5?'Gehen (Halle)':'Laufen (Laufband)'}${e.route?' mit der GPS-Strecke der Route':''}.</div>
    <div class="row" style="margin-top:14px"><a class="btn pri" href="https://connect.garmin.com/modern/import-data" target="_blank" rel="noopener" style="text-decoration:none">Garmin Connect öffnen ↗</a>${canShareFiles()?'<button class="btn" id="gShare">📤 Teilen (AirDrop …)</button>':''}</div>`);
   if($('#gShare'))$('#gShare').onclick=()=>wkShareFit(e)}
+
+/* ===== Laufband steuern (FTMS Control Point 0x2AD9) =====
+   Ablauf nach FTMS-Standard: 0x00 Steuerung anfordern, 0x07 Start, 0x02 + Zieltempo (uint16, 0,01 km/h), 0x08 + 01 Stopp / 02 Pause.
+   Das Band antwortet per Indication 0x80 · Befehl · Ergebnis (1 = ok). Kommt keine Antwort, gilt der Befehl als gesendet,
+   ob er wirkt, zeigt das gemessene Tempo. */
+const WK_CP_RES={2:'Befehl wird nicht unterstützt',3:'Wert außerhalb des Bereichs',4:'Befehl fehlgeschlagen',5:'Steuerung nicht erlaubt'};
+function wkCpSend(bytes){
+  if(!WK.cp||!WK.dev)return Promise.reject(new Error('Band bietet keine Steuerung'));
+  const run=()=>new Promise((res,rej)=>{const op=bytes[0];
+    const to=setTimeout(()=>{if(WK.cpWait&&WK.cpWait.op===op){WK.cpWait=null;WK.cpNoAck=true;res()}},2500);
+    WK.cpWait={op,done:r=>{clearTimeout(to);WK.cpWait=null;WK.cpNoAck=false;r===1?res():rej(new Error(WK_CP_RES[r]||('Fehlercode '+r)))}};
+    const c=WK.cp,b=new Uint8Array(bytes);
+    (c.writeValueWithResponse?c.writeValueWithResponse(b):c.writeValue(b)).catch(e=>{clearTimeout(to);WK.cpWait=null;rej(e)})});
+  WK.cpQ=(WK.cpQ||Promise.resolve()).catch(()=>{}).then(run);return WK.cpQ}
+async function wkCtl(){if(!WK.ctlOk){await wkCpSend([0x00]);WK.ctlOk=true}}
+function wkLimit(v){const r=WK.rng,mx=Math.min(+S.wkMax||13.5,r?r.max:99),mn=r?r.min:.5,st=r&&r.step>0?r.step:.1;
+  v=Math.max(mn,Math.min(mx,v));return Math.round(Math.round(v/st)*st*100)/100}
+async function wkBandSpeed(v){await wkCtl();v=wkLimit(v);const x=Math.round(v*100);await wkCpSend([0x02,x&255,x>>8]);WK.tgt=v}
+async function wkBandStart(){await wkCtl();await wkCpSend([0x07])}
+async function wkBandStop(pause){WK.rampTok++;try{await wkCtl();await wkCpSend([0x08,pause?2:1])}finally{if(!pause)WK.tgt=null}}
+// Tempo in Schritten von höchstens 1 km/h alle 1,5 s ändern
+async function wkRampTo(v){const tok=++WK.rampTok,lim=wkLimit(v);let cur=WK.tgt!=null?WK.tgt:(WK.speed||lim);
+  for(;;){if(tok!==WK.rampTok)return;const d=lim-cur,nx=Math.abs(d)<=1?lim:Math.round((cur+Math.sign(d))*10)/10;
+    try{await wkBandSpeed(nx)}catch(e){wkProgAbort('Band nimmt das Tempo nicht an: '+(e.message||e),true);return}
+    cur=nx;if(nx===lim)return;await wait(1500)}}
+
+/* ===== Intervalle ===== */
+// Aufbau: Einlaufen, n × (Belastung / Erholung), Auslaufen. Dauer in s, Tempo in km/h.
+const WK_PRESETS=[
+ {id:'p1',name:'Locker mit Tempowechseln',wu:[300,3.5],n:6,on:[120,5],off:[120,3.5],cd:[300,3]},
+ {id:'p2',name:'Zügig gehen',wu:[300,4],n:5,on:[240,6],off:[120,4],cd:[300,3.5]},
+ {id:'p3',name:'Gehen & Laufen im Wechsel',wu:[300,4.5],n:8,on:[60,8],off:[120,4.5],cd:[300,4]},
+ {id:'p4',name:'Lauf-Intervalle',wu:[300,5],n:6,on:[180,10],off:[120,6],cd:[300,5]}];
+const wkPlans=()=>[...WK_PRESETS,...(S.wkPlans||[])];
+function wkSteps(p){const o=[];if(p.wu&&p.wu[0])o.push({d:p.wu[0],v:p.wu[1],l:'Einlaufen',k:'wu'});
+  for(let i=0;i<p.n;i++){o.push({d:p.on[0],v:p.on[1],l:`Belastung ${i+1}/${p.n}`,k:'on'});if(p.off&&p.off[0]&&(i<p.n-1||!(p.cd&&p.cd[0])))o.push({d:p.off[0],v:p.off[1],l:`Erholung ${i+1}/${p.n}`,k:'off'})}
+  if(p.cd&&p.cd[0])o.push({d:p.cd[0],v:p.cd[1],l:'Auslaufen',k:'cd'});let t=0;o.forEach(x=>{x.t0=t;t+=x.d});return o}
+const wkDurP=p=>wkSteps(p).reduce((a,x)=>a+x.d,0);
+const wkMin=s=>s%60?wkTime(s):(s/60)+' min';
+function wkPlanTxt(p){return`${p.wu&&p.wu[0]?`${wkMin(p.wu[0])} @ ${de(p.wu[1],1)} · `:''}${p.n}× (${wkMin(p.on[0])} @ ${de(p.on[1],1)}${p.off&&p.off[0]?` / ${wkMin(p.off[0])} @ ${de(p.off[1],1)}`:''})${p.cd&&p.cd[0]?` · ${wkMin(p.cd[0])} @ ${de(p.cd[1],1)}`:''} km/h · gesamt ${Math.round(wkDurP(p)/60)} min`}
+function wkPlanCap(p){const mx=Math.min(+S.wkMax||13.5,WK.rng?WK.rng.max:99),hi=Math.max(...wkSteps(p).map(x=>x.v));return hi>mx?mx:null}
+async function wkProgStart(pid){
+  const plan=wkPlans().find(x=>x.id===pid);if(!plan)return;
+  if(!WK.dev)return toast('Erst das Laufband verbinden',3000);if(!WK.cp)return toast('Dieses Band bietet keine Steuerung über Bluetooth',3500);
+  if(WK.prog)return;
+  const P=WK.prog={plan,steps:wkSteps(plan),el:0,i:-1,paused:false,busy:true,self:true};
+  if(!WK.rec)wkStart();if(WK.rec)WK.rec.plan=plan.name;renderWalk();
+  try{toast('Band startet – gleich geht es los',3000);await wkBandStart();await wait(3500);if(WK.prog!==P)return;
+    P.i=0;await wkRampTo(P.steps[0].v)}catch(e){if(WK.prog===P)wkProgAbort('Band reagiert nicht auf den Startbefehl: '+(e.message||e),true);return}
+  if(WK.prog===P){P.busy=false;P.self=false}renderWalk()}
+function wkProgTick(){const P=WK.prog;if(!P||P.paused||P.busy)return;
+  P.el++;const tot=P.steps[P.steps.length-1].t0+P.steps[P.steps.length-1].d;
+  if(P.el>=tot)return wkProgFinish();
+  const i=P.steps.findIndex(x=>P.el>=x.t0&&P.el<x.t0+x.d);
+  if(i!==P.i&&i>=0){P.i=i;const st=P.steps[i];P.adj=0;wkRampTo(st.v);toast(`${st.l}: ${de(wkLimit(st.v),1)} km/h`,2500);renderWalk()}}
+async function wkProgPause(){const P=WK.prog;if(!P||P.busy)return;
+  if(!P.paused){P.paused=true;P.self=true;try{await wkBandStop(true)}catch(e){toast('Pause nicht angenommen: '+(e.message||e),3000)}renderWalk();return}
+  P.busy=true;try{await wkBandStart();await wait(3000);P.paused=false;await wkRampTo(P.steps[Math.max(0,P.i)].v+(P.adj||0))}catch(e){wkProgAbort('Band startet nicht wieder: '+(e.message||e),true);return}
+  P.busy=false;P.self=false;renderWalk()}
+function wkProgAdj(dv){const P=WK.prog;if(!P||P.paused||P.busy||P.i<0)return;P.adj=(P.adj||0)+dv;const v=wkLimit(P.steps[P.i].v+P.adj);P.adj=v-P.steps[P.i].v;wkRampTo(v);renderWalk()}
+function wkProgAbort(msg,noStop){const P=WK.prog;if(!P)return;WK.prog=null;
+  if(!noStop)wkBandStop(false).catch(()=>toast('⚠ Stopp-Befehl nicht angekommen – bitte am Band stoppen!',6000));
+  toast(msg||'Intervall abgebrochen – Band hält an',msg&&msg.startsWith('⚠')?8000:3500);renderWalk()}
+async function wkProgFinish(){const P=WK.prog;if(!P)return;WK.prog=null;P.self=true;
+  try{await wkBandStop(false)}catch(e){toast('⚠ Stopp-Befehl nicht angekommen – bitte am Band stoppen!',6000)}
+  toast(`💪 ${P.plan.name} geschafft!`,3500);if(WK.rec&&!window.WKP)wkSave();else renderWalk()}
+function wkProgMsg(){const P=WK.prog;if(!P)return'';if(P.busy)return'Band wird eingestellt …';if(P.paused)return'Intervall pausiert';
+  const st=P.steps[Math.max(0,P.i)],nx=P.steps[P.i+1],left=st.t0+st.d-P.el;
+  return`${st.l} · noch ${wkTime(left)} · Ziel ${de(wkLimit(st.v+(P.adj||0)),1)} km/h${nx?` · danach ${de(wkLimit(nx.v),1)}`:''}`}
+function wkProgPanel(){const P=WK.prog;if(!P)return'';const tot=wkDurP(P.plan);
+  const st=P.steps[Math.max(0,P.i)],left=st.t0+st.d-P.el;
+  const bars=P.steps.map((x,i)=>`<i class="${i===P.i?'on':''}" style="flex:${x.d};background:${x.k==='on'?'#ff6b2c':x.k==='off'?'#7fb3e0':'#b9c7d4'};opacity:${i<P.i?.45:1}"></i>`).join('');
+  return`<div class="panel wk-prog"><div class="row" style="justify-content:space-between;gap:10px;flex-wrap:wrap"><div><div class="mut" style="font-size:13px">${esc(P.plan.name)} · ${wkTime(P.el)} von ${wkTime(tot)}</div>
+     <div class="big" id="wkPgL">${P.busy?'Band wird eingestellt …':P.paused?'Pause':esc(st.l)}</div><div style="font-size:15px" id="wkPgM">${esc(wkProgMsg())}</div></div>
+     <button class="btn wk-stop huge" id="wkPgStop">■ STOPP</button></div>
+   <div class="wk-steps">${bars}</div>
+   <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn" id="wkPgPause"${P.busy?' disabled':''}>${P.paused?'▶ Weiter':'⏸ Pause'}</button><button class="btn" id="wkPgDn"${P.busy||P.paused?' disabled':''}>− 0,5 km/h</button><button class="btn" id="wkPgUp"${P.busy||P.paused?' disabled':''}>+ 0,5 km/h</button>
+     <span class="mut" style="font-size:12.5px;align-self:center">Höchsttempo ${de(Math.min(+S.wkMax||13.5,WK.rng?WK.rng.max:99),1)} km/h${WK.cpNoAck?' · Band bestätigt Befehle nicht – prüfe das Tempo':''}</span></div></div>`}
+function wkPlanPanel(){
+  const c=!!WK.dev,ok=c&&WK.cp;if(WK.prog)return wkProgPanel();
+  const all=wkPlans(),sel=all.find(x=>x.id===S.wkPlan)||all[0],cap=wkPlanCap(sel),own=!!(S.wkPlans||[]).find(x=>x.id===sel.id);
+  return`<div class="panel"><h3>Intervalle · Band steuert das Tempo</h3>
+   <div class="row" style="gap:8px;flex-wrap:wrap"><select class="f" id="wkPl" style="flex:1;min-width:200px">${all.map(x=>`<option value="${x.id}"${x.id===sel.id?' selected':''}>${esc(x.name)}${(S.wkPlans||[]).includes(x)?' (eigenes)':''}</option>`).join('')}</select>
+     <button class="btn pri" id="wkPlGo"${ok?'':' disabled'}>▶ Intervall starten</button></div>
+   <div class="mut" style="font-size:13px;margin:6px 0">${esc(wkPlanTxt(sel))}${cap?` · <b style="color:var(--acc2)">schnellere Abschnitte werden auf ${de(cap,1)} km/h begrenzt</b>`:''}</div>
+   <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center"><button class="btn sm" id="wkPlNew">+ Eigenes Intervall</button>${own?'<button class="btn sm" id="wkPlEd">Bearbeiten</button><button class="btn sm ghost" id="wkPlDel">Löschen</button>':''}
+     <label class="mut" style="font-size:13px;margin-left:auto">Höchsttempo <input class="f" id="wkMx" type="number" min="1" max="25" step="0.5" value="${S.wkMax}" style="width:80px;display:inline-block"> km/h</label></div>
+   <div class="mut" style="font-size:12.5px;margin-top:8px;line-height:1.5">${!c?'Erst verbinden.':!WK.cp?'Dieses Band bietet über Bluetooth keine Steuerung (kein FTMS Control Point).':`Band: ${WK.rng?`${de(WK.rng.min,1)}–${de(WK.rng.max,1)} km/h`:'Tempobereich unbekannt'}. Das Tempo ändert sich in Schritten von höchstens 1 km/h. Der rote STOPP-Knopf hält das Band an. Bricht die Bluetooth-Verbindung ab, kann Pedalwerk das Band nicht mehr stoppen – dann am Band oder mit der Fernbedienung anhalten.`}</div></div>`}
+function wkPlanEdit(id){
+  const p=(S.wkPlans||[]).find(x=>x.id===id)||{id:null,name:'Mein Intervall',wu:[300,3.5],n:6,on:[120,5],off:[120,3.5],cd:[300,3]};
+  const f=(k,lab,a)=>`<div class="row" style="gap:8px;align-items:center;margin:6px 0;flex-wrap:wrap"><b style="width:110px">${lab}</b><input class="f" id="pe_${k}d" type="number" min="0" step="0.5" value="${a[0]/60}" style="width:80px"> min bei <input class="f" id="pe_${k}v" type="number" min="0.5" max="25" step="0.1" value="${a[1]}" style="width:80px"> km/h</div>`;
+  openGen(`<h3>${p.id?'Intervall bearbeiten':'Eigenes Intervall'}</h3>
+   <label class="lb">Name</label><input class="f" id="pe_n" value="${esc(p.name)}">
+   ${f('wu','Einlaufen',p.wu)}
+   <div class="row" style="gap:8px;align-items:center;margin:6px 0"><b style="width:110px">Wiederholungen</b><input class="f" id="pe_cnt" type="number" min="1" max="40" value="${p.n}" style="width:80px"></div>
+   ${f('on','Belastung',p.on)}${f('off','Erholung',p.off)}${f('cd','Auslaufen',p.cd)}
+   <div class="mut" style="font-size:12.5px">0 min lässt einen Abschnitt weg. Tempo über deinem Höchsttempo (${de(+S.wkMax||13.5,1)} km/h) wird begrenzt.</div>
+   <div class="row" style="margin-top:14px"><button class="btn pri" id="pe_ok">Speichern</button></div>`);
+  $('#pe_ok').onclick=()=>{const g=k=>[Math.round(Math.max(0,+$('#pe_'+k+'d').value||0)*60),Math.max(.5,Math.min(25,+$('#pe_'+k+'v').value||1))];
+    const q={id:p.id||'u'+uid(),name:($('#pe_n').value||'Mein Intervall').slice(0,40),wu:g('wu'),n:Math.max(1,Math.min(40,Math.round(+$('#pe_cnt').value||1))),on:g('on'),off:g('off'),cd:g('cd')};
+    if(!q.on[0])return toast('Belastung braucht eine Dauer');S.wkPlans=(S.wkPlans||[]).filter(x=>x.id!==q.id).concat(q);S.wkPlan=q.id;save();closeGen();renderWalk()}}
+function wkPlanWire(){
+  if($('#wkPl'))$('#wkPl').onchange=e=>{S.wkPlan=e.target.value;save();renderWalk()};
+  if($('#wkPlGo'))$('#wkPlGo').onclick=()=>wkProgStart($('#wkPl').value);
+  if($('#wkPlNew'))$('#wkPlNew').onclick=()=>wkPlanEdit(null);
+  if($('#wkPlEd'))$('#wkPlEd').onclick=()=>wkPlanEdit($('#wkPl').value);
+  if($('#wkPlDel'))$('#wkPlDel').onclick=()=>{S.wkPlans=(S.wkPlans||[]).filter(x=>x.id!==$('#wkPl').value);S.wkPlan=null;save();renderWalk()};
+  if($('#wkMx'))$('#wkMx').onchange=e=>{const v=+e.target.value;if(!(v>=1&&v<=25))return toast('Höchsttempo zwischen 1 und 25 km/h');S.wkMax=v;save();renderWalk()};
+  if($('#wkPgStop'))$('#wkPgStop').onclick=()=>wkProgAbort();
+  if($('#wkPgPause'))$('#wkPgPause').onclick=wkProgPause;
+  if($('#wkPgUp'))$('#wkPgUp').onclick=()=>wkProgAdj(.5);if($('#wkPgDn'))$('#wkPgDn').onclick=()=>wkProgAdj(-.5)}
+
+/* ===== Vergleich mit anderen (Gehtempo) =====
+   Normales (bequemes) Gehtempo gesunder Erwachsener nach Alter und Geschlecht, m/s:
+   Bohannon & Andrews (2011), Normal walking speed: a descriptive meta-analysis, Physiotherapy 97:182–189
+   (41 Studien, 23 111 Personen; gemessen über 3–30 m auf festem Boden). Werte gegengeprüft mit der Tabelle der
+   University of Toronto (iWalk) und PMC7340824. */
+const WK_NORM={ages:['20–29','30–39','40–49','50–59','60–69','70–79','80+'],m:[1.36,1.43,1.43,1.43,1.34,1.26,.97],w:[1.34,1.34,1.39,1.31,1.24,1.13,.94]};
+function wkPeer(){const a=S.birthYear?new Date().getFullYear()-S.birthYear:null;if(!a||!S.sex||a<20)return null;
+  const i=Math.max(0,Math.min(6,Math.floor(a/10)-2));return{i,ag:WK_NORM.ages[i],kmh:WK_NORM[S.sex==='w'?'w':'m'][i]*3.6,sx:S.sex==='w'?'Frauen':'Männer'}}
+function wkPeerPanel(){
+  const L=[...WKL()].sort((a,b)=>b.date-a.date),pr=wkPeer();
+  const setup=`<div class="row" style="gap:8px;flex-wrap:wrap;margin-top:6px"><label class="lb" style="margin:0">Geburtsjahr</label><input class="f" id="wpBy" type="number" min="1930" max="2010" style="width:110px" value="${S.birthYear||''}">
+    <select class="f" id="wpSex" style="width:auto"><option value="m"${S.sex!=='w'?' selected':''}>Mann</option><option value="w"${S.sex==='w'?' selected':''}>Frau</option></select><button class="btn sm pri" id="wpSave">Übernehmen</button></div>`;
+  if(!pr)return`<div class="panel"><h3>Vergleich mit anderen</h3><p class="mut" style="margin:0">Für den Vergleich brauche ich Geburtsjahr und Geschlecht (gleiche Angaben wie beim Rad).</p>${setup}</div>`;
+  const walks=L.filter(x=>x.avgV<6.5).slice(0,10),runs=L.filter(x=>x.avgV>=6.5).length,ins=[];
+  if(walks.length){const m=wkMed(walks.map(x=>x.avgV)),d=(m/pr.kmh-1)*100,mx=Math.max(...walks.map(x=>x.maxV));
+    ins.push(`Dein typisches Gehtempo (Median der letzten ${walks.length} Geh-Einheiten): <b>${de(m,1)} km/h</b>. Das normale Gehtempo gesunder ${pr.sx} ${pr.ag} liegt bei <b>${de(pr.kmh,1)} km/h</b> – du gehst ${Math.abs(d)<3?'etwa gleich schnell':`<b>${de(Math.abs(d),0)} % ${d>0?'schneller':'langsamer'}</b>`}.`);
+    ins.push(`Dein Höchsttempo beim Gehen: ${de(mx,1)} km/h (${de(mx/pr.kmh*100,0)} % des Normtempos).`)}
+  else ins.push('Noch keine Geh-Einheit (unter 6,5 km/h) gespeichert.');
+  if(runs)ins.push(`${runs} Einheit${runs===1?'':'en'} mit Lauftempo: Dafür habe ich noch keine verlässlichen Vergleichswerte für Laufband-Einheiten – hier zählt der Vergleich mit dir selbst.`);
+  const tr=WK_NORM.ages.map((ag,i)=>`<tr${i===pr.i?' style="font-weight:700"':''}><td>${ag}</td><td>${de(WK_NORM.m[i]*3.6,1)}</td><td>${de(WK_NORM.w[i]*3.6,1)}</td></tr>`).join('');
+  return`<div class="panel"><h3>Vergleich mit anderen</h3><div class="mut" style="font-size:12.5px;margin:-2px 0 8px">${pr.sx} ${pr.ag} · <a href="#" id="wpEdit">ändern</a></div>
+   <ul style="margin:0 0 10px;padding-left:18px;line-height:1.6;font-size:14.5px">${ins.map(i=>`<li>${i}</li>`).join('')}</ul>
+   <details><summary class="mut" style="font-size:13px">Normtabelle (km/h)</summary><table><tr><th>Alter</th><th>Männer</th><th>Frauen</th></tr>${tr}</table></details>
+   <div id="wpSet" style="display:none">${setup}</div>
+   <div class="mut" style="font-size:11.5px;margin-top:8px;line-height:1.45">Quelle: Bohannon &amp; Andrews (2011), Meta-Analyse aus 41 Studien mit über 23 000 gesunden Erwachsenen. Gemessen wurde das selbst gewählte, bequeme Gehtempo auf kurzen Strecken (3–30 m) auf festem Boden, nicht auf dem Laufband und nicht über eine ganze Einheit – der Vergleich ist deshalb nur eine grobe Einordnung.</div></div>`}
+function wkPeerWire(){
+  const sv=$('#wpSave');if(sv)sv.onclick=()=>{const y=+$('#wpBy').value,cy=new Date().getFullYear();if(!(y>=1930&&y<=cy-14))return toast('Bitte gültiges Geburtsjahr eingeben');S.birthYear=y;S.sex=$('#wpSex').value;save();renderWalk()};
+  const ed=$('#wpEdit');if(ed)ed.onclick=ev=>{ev.preventDefault();const s=$('#wpSet');s.style.display=s.style.display==='none'?'':'none'}}
+
+/* ===== Stadion (400-m-Bahn) ===== */
+const wkLapT=s=>{if(s==null||!isFinite(s))return'–';const m=Math.floor(s/60),x=s-m*60;return m+':'+(x<10?'0':'')+x.toFixed(1).replace('.',',')};
+function wkStadiumOpen(){
+  if(window.WKP)return;if(!WK.rec)wkStart();if(WK.rec){WK.rec.stadium=true;WK.rec.laps=[]}
+  const p=window.WKP={walk:true,stadium:true,route:null,dist:0,run:false,recSec:null,ghost:null,v:0,last:performance.now(),done:false,t:null,laps:WK.rec?WK.rec.laps:[],lapT:0,board:null};
+  wkSet('wkpName','🏟 Stadion · 400-m-Bahn');
+  $('#wkp').classList.add('on');document.body.style.overflow='hidden';
+  try{if('wakeLock'in navigator)navigator.wakeLock.request('screen').then(l=>{WKLOCK=l}).catch(()=>{})}catch(e){}
+  if(window.W3D&&W3D.stadium)W3D.stadium();else wkSet('wkpMsg','3D-Welt nicht geladen');
+  p.t=setInterval(wkpTick,200);wkpTick()}
+function wkStadiumTick(p,now,dt,fr,sp,v){
+  p.v=v;p.run=v>0;p.dist+=v*dt;if(v>0)p.lapT+=dt;
+  const n=Math.floor(p.dist/400);
+  if(n>p.laps.length){const t=p.lapT,best=p.laps.length?Math.min(...p.laps):null;p.laps.push(t);p.lapT=0;
+    toast(best!=null&&t<best?`🏆 Runde ${p.laps.length}: ${wkLapT(t)} – schnellste Runde!`:`Runde ${p.laps.length}: ${wkLapT(t)}`,3000)}
+  const best=p.laps.length?Math.min(...p.laps):null,last=p.laps.length?p.laps[p.laps.length-1]:null,frac=(p.dist%400)/400,d=new Date();
+  p.board={lap:p.laps.length+1,cur:wkLapT(p.lapT),last:last!=null?wkLapT(last):'',best:best!=null?wkLapT(best):'',clock:String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')};
+  const R=WK.rec,h=curHR()||(WK.hr&&now-WK.hrAt<5000?WK.hr:null);
+  wkSet('wkpV',fr?de(sp,1):'–');wkSet('wkpD',de(p.dist/1000,2));wkSet('wkpDs','km gesamt');wkSet('wkpT',wkTime(R?R.mov:0));wkSet('wkpH',h?String(h):'–');
+  wkSet('wkpGl','Runde');wkSet('wkpG',String(p.laps.length+1));wkSet('wkpGs',best!=null?`beste ${wkLapT(best)}`:`läuft ${wkLapT(p.lapT)}`);
+  wkSet('wkpPct',`${Math.round(frac*400)} / 400 m · ${wkLapT(p.lapT)}`);$('#wkpBar').style.width=(frac*100).toFixed(1)+'%';
+  wkSet('wkpMsg',WK.prog?wkProgMsg():!WK.dev?'Kein Laufband verbunden – im Tab „Laufband“ verbinden':!fr?'Gerade keine Daten vom Band':v===0?'Band steht – deine Figur wartet':'')}
 function wkTick(){try{
+  wkProgTick();
   const now=performance.now(),fr=!!WK.dev&&now-WK.last<3000,v=fr?WK.speed:null,R=WK.rec;
   if(R){R.wall=Math.round((Date.now()-R.start)/1000);
     if(fr&&WK.dist!=null){if(R.pd!=null)R.dd+=WK.dist>=R.pd?WK.dist-R.pd:WK.dist;R.pd=WK.dist;R.hasD=true}
@@ -1871,16 +2050,18 @@ function wkTick(){try{
   if(!document.getElementById('wkV'))return;
   const dm=R?(R.hasD?R.dd:R.int):(fr&&WK.dist!=null?WK.dist:null),tm=R?R.mov:(fr&&WK.elapsed!=null?WK.elapsed:null),h=curHR()||(WK.hr&&now-WK.hrAt<5000?WK.hr:null);
   set('wkV',v!=null?de(v,1):'–');set('wkD',dm!=null?de(dm/1000,2):'–');set('wkT',tm!=null?wkTime(tm):'–');set('wkH',h?String(h):'–');
-  set('wkX',[WK.incl!=null&&fr?`Steigung ${de(WK.incl,1)} %`:'',WK.kcal!=null&&fr?`Energie (vom Band) ${WK.kcal} kcal`:'',WK.power!=null&&fr?`Leistung ${WK.power} W`:''].filter(Boolean).join(' · '));
+  set('wkX',[WK.incl!=null&&fr?`Steigung ${de(WK.incl,1)} %`:'',WK.kcal!=null&&fr?`Energie (vom Band) ${de(WK.kcal,1)} kcal`:'',WK.power!=null&&fr?`Leistung ${WK.power} W`:''].filter(Boolean).join(' · '));
   set('wkRec',R?`Aufzeichnung läuft · Bewegungszeit ${wkTime(R.mov)} · gesamt ${wkTime(R.wall)}${fr?'':' · ⚠ gerade keine Daten vom Band'}`:'');
   set('wkHint',WK.dev&&!WK.count&&now-WK.t0>8000?'Noch keine Daten vom Band. Band einschalten, kurz loslaufen lassen und die Hersteller-App schließen (das Band spricht meist nur mit einer App).':'');
+  if(WK.prog){set('wkPgM',wkProgMsg());const P=WK.prog;if(!P.busy&&!P.paused&&P.i>=0)set('wkPgL',P.steps[P.i].l)}
+  {const b=document.getElementById('wkpStop');if(b)b.style.display=WK.prog?'':'none'}
   set('wkVerd',wkVerdict());const det=document.getElementById('wkDet');if(det&&det.open)set('wkRaw',wkDiagText())}catch(e){console.warn('Laufband',e)}}
 function renderWalk(){
   const el=document.getElementById('walkBody');if(!el)return;
   const open=(document.getElementById('wkDet')||{}).open,c=WK.dev,list=[...WKL()].sort((a,b)=>b.date-a.date),last=WK.lastId?list.find(x=>x.id===WK.lastId):null;
   const wk=weekKey(Date.now()),W=list.filter(x=>weekKey(x.date)===wk);
   el.innerHTML=`<div class="panel"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><div><b>Walking Pad</b>
-     <div class="mut" style="font-size:13px">${c?esc(c.name||'Laufband')+' verbunden':'Noch nicht verbunden'} · nur lesen – es werden keine Befehle an das Band gesendet</div></div>
+     <div class="mut" style="font-size:13px">${c?esc(c.name||'Laufband')+' verbunden':'Noch nicht verbunden'} · Befehle ans Band nur bei Intervallen</div></div>
      <div class="row">${c?'<button class="btn sm" id="wkOff">Trennen</button>':'<button class="btn pri" id="wkOn">🔗 Laufband suchen</button>'}</div></div>
      ${c?'':`<label style="display:flex;gap:8px;align-items:center;font-size:13.5px;margin-top:10px"><input type="checkbox" id="wkAll"${WK.all?' checked':''}> Alle Meldungen des Bands mitschneiden (für die Diagnose, empfohlen beim ersten Mal)</label>
      <div class="howto" style="margin-top:10px">• Band einschalten, Hersteller-App auf dem Handy schließen.<br>• Mac-App: ersten Treffer mit dem Namen des Bands wählen. iPad: Bluetooth geht nur in Bluefy.<br>• Danach unter „Diagnose“ nachsehen, welches Protokoll das Band spricht.</div>`}
@@ -1890,17 +2071,22 @@ function renderWalk(){
    <div class="panel"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><div id="wkRec" class="mut" style="font-size:13.5px">${WK.rec?'':'Zum Aufzeichnen einer Einheit erst verbinden, dann „Start“.'}</div>
      <div class="row">${WK.rec?'<button class="btn pri" id="wkEnd">Beenden &amp; speichern</button><button class="btn ghost" id="wkDrop">Verwerfen</button>':`<button class="btn pri" id="wkGo"${c?'':' disabled'}>▶ Start</button>`}</div></div></div>
    ${last?`<div class="panel" style="border-color:rgba(255,176,32,.4)"><h3>Einschätzung der letzten Einheit</h3><ul style="margin:0;padding-left:18px;line-height:1.6;font-size:14.5px">${wkInsights(last).map(i=>`<li>${i}</li>`).join('')}</ul>${getStreams()[last.id]?'<div class="row" style="margin-top:10px"><button class="btn" id="wkLastGar">Zu Garmin ↗</button></div>':''}</div>`:''}
+   ${wkPlanPanel()}
+   <div class="panel"><div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap"><div><h3 style="margin:0">🏟 Stadion · 400-m-Bahn</h3><div class="mut" style="font-size:13px">Runden laufen vor vollen Rängen, mit Rundenzeiten auf der Anzeigetafel. Keine Steigung.</div></div><button class="btn pri" id="wkStGo">Ins Stadion</button></div></div>
    <div class="panel"><h3>Auf Route laufen · 3D</h3>${ROUTES.length?`<div class="row" style="gap:8px;flex-wrap:wrap"><select class="f" id="wkRt" style="flex:1;min-width:200px">${ROUTES.map(r=>`<option value="${r.id}"${r.id===S.walkRoute?' selected':''}>${esc(r.name)} · ${de(r.dist/1000,1)} km</option>`).join('')}</select><button class="btn pri" id="wkRtGo">🏔 Los</button></div>
      <div class="mut" style="font-size:13px;margin-top:8px">Deine Figur läuft in der 3D-Welt so schnell, wie das Band läuft. Die Steigung der Route wird nur angezeigt – das Band wird nicht gesteuert. Die Einheit wird dabei aufgezeichnet.</div>`:'<p class="mut" style="margin:0;font-size:13.5px">Noch keine Route. Lade im Bereich „Routen“ eine GPX-Datei – es sind dieselben Routen wie fürs Rad.</p>'}</div>
    <div class="panel"><h3>Deine Laufband-Einheiten</h3>${list.length?`<div class="mut" style="font-size:13px;margin-bottom:6px">Diese Woche: ${W.length} Einheit${W.length===1?'':'en'} · ${de(W.reduce((a,x)=>a+x.dist,0)/1000,1)} km · ${Math.round(W.reduce((a,x)=>a+x.dur,0)/60)} min · insgesamt ${list.length} Einheiten, ${de(list.reduce((a,x)=>a+x.dist,0)/1000,1)} km</div>
      <table><tr><th>Datum</th><th>Zeit</th><th>km</th><th>Ø km/h</th><th>max</th><th>Puls</th><th></th></tr>${list.slice(0,20).map(x=>`<tr><td>${new Date(x.date).toLocaleDateString('de-DE',{weekday:'short',day:'2-digit',month:'2-digit'})}${x.rname?`<div class="mut" style="font-size:11.5px">${esc(x.rname)}</div>`:''}</td><td>${wkTime(x.dur)}</td><td>${de(x.dist/1000,2)}</td><td>${de(x.avgV,1)}</td><td>${de(x.maxV,1)}</td><td>${x.hr||'–'}</td><td style="white-space:nowrap">${getStreams()[x.id]?`<button class="btn sm" data-wfit="${x.id}" title=".fit herunterladen">.fit</button> <button class="btn sm" data-wgar="${x.id}" title="Zu Garmin Connect">Garmin ↗</button> `:''}<button class="btn sm ghost" data-wd="${x.id}">✕</button></td></tr>`).join('')}</table>`:'<p class="mut" style="margin:0">Noch keine Einheit gespeichert.</p>'}</div>
+   ${wkPeerPanel()}
    <details class="panel" id="wkDet"${open?' open':''}><summary><b>Diagnose</b> <span class="mut" style="font-size:13px">– welches Protokoll spricht das Band?</span></summary>
      <p style="font-size:14px;margin:8px 0"><b id="wkVerd">${esc(wkVerdict())}</b></p>
      <pre id="wkRaw" style="white-space:pre-wrap;font-size:12px;max-height:280px;overflow:auto;background:var(--panel2);padding:10px;border-radius:10px;margin:0">${esc(wkDiagText())}</pre>
      <div class="row" style="margin-top:8px"><button class="btn sm" id="wkCopy">Diagnose kopieren</button></div></details>`;
   if($('#wkOn'))$('#wkOn').onclick=()=>{WK.all=$('#wkAll').checked;wkConnect()};
-  if($('#wkOff'))$('#wkOff').onclick=()=>{try{WK.dev._pwManual=true;WK.dev.gatt.disconnect()}catch(e){}};
+  if($('#wkOff'))$('#wkOff').onclick=async()=>{const d=WK.dev;if(WK.prog){wkProgAbort('Intervall beendet – Band hält an');try{await WK.cpQ}catch(e){}await wait(300)}try{d._pwManual=true;d.gatt.disconnect()}catch(e){}};
   if($('#wkRtGo'))$('#wkRtGo').onclick=()=>wkRouteOpen($('#wkRt').value);
+  if($('#wkStGo'))$('#wkStGo').onclick=wkStadiumOpen;
+  wkPlanWire();wkPeerWire();
   if($('#wkGo'))$('#wkGo').onclick=wkStart;if($('#wkEnd'))$('#wkEnd').onclick=wkSave;
   if($('#wkDrop'))$('#wkDrop').onclick=()=>{WK.rec=null;renderWalk()};
   $('#wkCopy').onclick=async()=>{try{await navigator.clipboard.writeText(wkDiagText());toast('Diagnose kopiert – jetzt im Chat einfügen',3000)}catch(e){toast('Kopieren geht hier nicht – Text markieren und kopieren',4000)}};
@@ -1918,7 +2104,7 @@ function wkRouteOpen(rid){
   S.walkRoute=rid;save();
   if(!WK.rec)wkStart();if(WK.rec)WK.rec.route={id:r.id,name:r.name};
   const p=window.WKP={walk:true,route:r,dist:0,run:false,recSec:0,ghost:null,v:0,last:performance.now(),done:false,t:null};
-  wkSet('wkpName',r.name);wkSet('wkpTot',de(r.dist/1000,2));
+  wkSet('wkpName',r.name);$('#wkpDs').innerHTML='von <em id="wkpTot"></em> km';wkSet('wkpTot',de(r.dist/1000,2));wkSet('wkpGl','Steigung');wkSet('wkpGs','% laut Route');
   $('#wkp').classList.add('on');document.body.style.overflow='hidden';
   try{if('wakeLock'in navigator)navigator.wakeLock.request('screen').then(l=>{WKLOCK=l}).catch(()=>{})}catch(e){}
   if(window.W3D)W3D.open(r);else wkSet('wkpMsg','3D-Welt nicht geladen');
@@ -1933,15 +2119,17 @@ function wkRouteClose(){
 function wkpTick(){const p=window.WKP;if(!p)return;try{
   const now=performance.now(),dt=Math.min(1,(now-p.last)/1000);p.last=now;
   const fr=!!WK.dev&&now-WK.last<3000,sp=fr&&WK.speed!=null?WK.speed:0,v=sp>0.05?sp/3.6:0;
+  if(p.stadium)return wkStadiumTick(p,now,dt,fr,sp,v);
   p.v=v;
   if(!p.done){p.dist=Math.min(p.route.dist,p.dist+v*dt);if(p.dist>=p.route.dist-.5){p.dist=p.route.dist;p.done=true;toast('🎉 Ziel erreicht!',4000)}}
   p.run=v>0&&!p.done;
   const R=WK.rec,h=curHR()||(WK.hr&&now-WK.hrAt<5000?WK.hr:null),pc=p.dist/p.route.dist;
   wkSet('wkpV',fr?de(sp,1):'–');wkSet('wkpD',de(p.dist/1000,2));wkSet('wkpT',wkTime(R?R.mov:0));wkSet('wkpH',h?String(h):'–');
   wkSet('wkpG',de(gradeAt(p.route,p.dist),1));wkSet('wkpPct',Math.round(pc*100)+' %');$('#wkpBar').style.width=(pc*100).toFixed(1)+'%';
-  wkSet('wkpMsg',p.done?'Ziel erreicht – unten „Beenden & speichern“ tippen':!WK.dev?'Kein Laufband verbunden – im Tab „Laufband“ verbinden':!fr?'Gerade keine Daten vom Band':v===0?'Band steht – deine Figur wartet':'');
+  wkSet('wkpMsg',WK.prog?wkProgMsg():p.done?'Ziel erreicht – unten „Beenden & speichern“ tippen':!WK.dev?'Kein Laufband verbunden – im Tab „Laufband“ verbinden':!fr?'Gerade keine Daten vom Band':v===0?'Band steht – deine Figur wartet':'');
  }catch(e){console.warn('Route-Lauf',e)}}
 $('#wkpX').onclick=wkRouteClose;
+$('#wkpStop').onclick=()=>wkProgAbort();
 $('#wkpEnd').onclick=()=>{wkSave();wkRouteClose()};
 $('#wk3d').onclick=()=>{if(!window.W3D)return;W3D.cycle();if(S.view3d==='off')W3D.cycle()};
 setInterval(wkTick,1000);
