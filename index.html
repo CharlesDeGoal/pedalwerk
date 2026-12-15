@@ -310,6 +310,25 @@ h2,h3,.logo{letter-spacing:-.02em}h2{font-size:24px}h3{font-size:17px;font-weigh
 @media(min-width:620px) and (max-width:1000px){.plan{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:480px){#cDur{flex-wrap:nowrap;width:100%}#cDur button{flex:1;padding:7px 2px;font-size:12.5px}#devBtn{white-space:nowrap}}
 @media(max-width:700px){.d-sug,.d-ready{grid-column:1/-1}.d-t{grid-column:span 3}.d-t.foc3{grid-column:1/-1}.d-ready svg{width:140px}.wk{grid-template-columns:repeat(7,minmax(92px,1fr));overflow-x:auto}}
+/* Laufband auf Route (3D) */
+#wkp{position:fixed;inset:0;z-index:100;background:#cfe6f5;display:none;flex-direction:column;overflow:hidden;touch-action:none}
+#wkp.on{display:flex}
+#wkp3d{position:fixed;inset:0;z-index:0;display:none;pointer-events:none}
+#wkp3d canvas{width:100%!important;height:100%!important;display:block}
+#wkp.v3d #wkp3d{display:block}
+#wkp>*:not(#wkp3d){position:relative;z-index:1}
+#wkp.v3dload::after{content:attr(data-load);position:fixed;left:50%;top:45%;transform:translate(-50%,-50%);z-index:2;background:#fff;color:var(--text);padding:12px 20px;border-radius:12px;font-weight:600}
+.wkp-top{display:flex;align-items:center;gap:10px;padding:calc(8px + env(safe-area-inset-top)) 12px 8px;background:linear-gradient(180deg,rgba(255,255,255,.85),rgba(255,255,255,0))}
+.wkp-name{flex:1;font-weight:700;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wkp-tiles{display:flex;margin:0 12px;background:rgba(255,255,255,.88);border-radius:14px;padding:5px 4px;box-shadow:var(--sh)}
+.wkp-tiles .wt{flex:1;text-align:center;border-left:1px solid var(--line);padding:1px 4px;min-width:0}.wkp-tiles .wt:first-child{border-left:0}
+.wkp-tiles .wt span{display:block;font-size:11px;color:var(--mut)}.wkp-tiles .wt b{display:block;font-size:clamp(20px,2.9vw,30px)}.wkp-tiles .wt small{font-size:11.5px;color:var(--mut)}
+.wkp-prog{display:flex;align-items:center;gap:10px;margin:8px 12px 0;padding:6px 12px;background:rgba(255,255,255,.88);border-radius:12px;box-shadow:var(--sh);font-size:13px}
+.wkp-bar{flex:1;height:8px;background:#d5e1ea;border-radius:6px;overflow:hidden}.wkp-bar i{display:block;height:100%;width:0;background:var(--acc)}
+.wkp-msg{align-self:flex-start;margin:8px 12px 0;padding:4px 12px;background:rgba(255,255,255,.88);border-radius:10px;font-size:13.5px;box-shadow:var(--sh)}.wkp-msg:empty{display:none}
+.wkp-spacer{flex:1}
+.wkp-ctl{display:flex;justify-content:center;padding:4px 16px max(10px,env(safe-area-inset-bottom))}
+@media(max-width:700px){.wkp-tiles .wt small{display:none}}
 #player.v3dload::after{content:attr(data-load);position:fixed;left:50%;top:45%;transform:translate(-50%,-50%);z-index:2;background:#fff;color:var(--text);padding:12px 20px;border-radius:12px;font-weight:600}
 @media print{
   @page{margin:12mm}
@@ -508,6 +527,20 @@ h2,h3,.logo{letter-spacing:-.02em}h2{font-size:24px}h3{font-size:17px;font-weigh
 
 <script src="pedalwerk-native.js"></script>
 <script src="pedalwerk-sync.js"></script>
+<div id="wkp"><div id="wkp3d"></div>
+  <div class="wkp-hud wkp-top"><button class="btn sm" id="wkpX" title="Schließen (die Aufzeichnung läuft weiter)" aria-label="Schließen">✕</button><div class="wkp-name" id="wkpName"></div><button class="btn sm" id="wk3d" title="Ansicht wechseln">🏔 3D</button></div>
+  <div class="wkp-hud wkp-tiles">
+    <div class="wt"><span>Tempo</span><b id="wkpV">–</b><small>km/h</small></div>
+    <div class="wt"><span>Strecke</span><b id="wkpD">0,00</b><small>von <em id="wkpTot"></em> km</small></div>
+    <div class="wt"><span>Zeit</span><b id="wkpT">0:00</b><small>in Bewegung</small></div>
+    <div class="wt"><span>Puls</span><b id="wkpH">–</b><small>bpm</small></div>
+    <div class="wt"><span>Steigung</span><b id="wkpG">0,0</b><small>% laut Route</small></div>
+  </div>
+  <div class="wkp-hud wkp-prog"><div class="wkp-bar"><i id="wkpBar"></i></div><b id="wkpPct">0 %</b></div>
+  <div class="wkp-hud wkp-msg" id="wkpMsg"></div>
+  <div class="wkp-spacer"></div>
+  <div class="wkp-hud wkp-ctl"><button class="btn pri" id="wkpEnd">Beenden &amp; speichern</button></div>
+</div>
 <script src="pedalwerk-3d.js"></script>
 <script>
 /* ================= Basis ================= */
@@ -1757,7 +1790,7 @@ function wkSave(){
   const R=WK.rec;if(!R)return;const dist=Math.round(R.hasD?R.dd:R.int);
   if(R.mov<30||dist<10){WK.rec=null;renderWalk();return toast('Zu kurz – nicht gespeichert',3000)}
   const e={id:uid(),date:R.start,dur:R.mov,wall:R.wall,dist,avgV:R.sumV/R.mov,maxV:R.maxV,hr:R.hn?Math.round(R.hs/R.hn):null,hrMax:R.hn?R.hMax:null,dev:WK.dev?WK.dev.name||'':'',src:R.hasD?'Band':'Tempo'};
-  WKL().push(e);save();WK.rec=null;WK.lastId=e.id;renderWalk();toast('Laufband-Einheit gespeichert',2500)}
+  if(R.route){e.route=R.route.id;e.rname=R.route.name}WKL().push(e);save();WK.rec=null;WK.lastId=e.id;renderWalk();toast('Laufband-Einheit gespeichert',2500)}
 function wkTick(){try{
   const now=performance.now(),fr=!!WK.dev&&now-WK.last<3000,v=fr?WK.speed:null,R=WK.rec;
   if(R){R.wall=Math.round((Date.now()-R.start)/1000);
@@ -1787,19 +1820,57 @@ function renderWalk(){
    <div class="panel"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><div id="wkRec" class="mut" style="font-size:13.5px">${WK.rec?'':'Zum Aufzeichnen einer Einheit erst verbinden, dann „Start“.'}</div>
      <div class="row">${WK.rec?'<button class="btn pri" id="wkEnd">Beenden &amp; speichern</button><button class="btn ghost" id="wkDrop">Verwerfen</button>':`<button class="btn pri" id="wkGo"${c?'':' disabled'}>▶ Start</button>`}</div></div></div>
    ${last?`<div class="panel" style="border-color:rgba(255,176,32,.4)"><h3>Einschätzung der letzten Einheit</h3><ul style="margin:0;padding-left:18px;line-height:1.6;font-size:14.5px">${wkInsights(last).map(i=>`<li>${i}</li>`).join('')}</ul></div>`:''}
+   <div class="panel"><h3>Auf Route laufen · 3D</h3>${ROUTES.length?`<div class="row" style="gap:8px;flex-wrap:wrap"><select class="f" id="wkRt" style="flex:1;min-width:200px">${ROUTES.map(r=>`<option value="${r.id}"${r.id===S.walkRoute?' selected':''}>${esc(r.name)} · ${de(r.dist/1000,1)} km</option>`).join('')}</select><button class="btn pri" id="wkRtGo">🏔 Los</button></div>
+     <div class="mut" style="font-size:13px;margin-top:8px">Deine Figur läuft in der 3D-Welt so schnell, wie das Band läuft. Die Steigung der Route wird nur angezeigt – das Band wird nicht gesteuert. Die Einheit wird dabei aufgezeichnet.</div>`:'<p class="mut" style="margin:0;font-size:13.5px">Noch keine Route. Lade im Bereich „Routen“ eine GPX-Datei – es sind dieselben Routen wie fürs Rad.</p>'}</div>
    <div class="panel"><h3>Deine Laufband-Einheiten</h3>${list.length?`<div class="mut" style="font-size:13px;margin-bottom:6px">Diese Woche: ${W.length} Einheit${W.length===1?'':'en'} · ${de(W.reduce((a,x)=>a+x.dist,0)/1000,1)} km · ${Math.round(W.reduce((a,x)=>a+x.dur,0)/60)} min · insgesamt ${list.length} Einheiten, ${de(list.reduce((a,x)=>a+x.dist,0)/1000,1)} km</div>
-     <table><tr><th>Datum</th><th>Zeit</th><th>km</th><th>Ø km/h</th><th>max</th><th>Puls</th><th></th></tr>${list.slice(0,20).map(x=>`<tr><td>${new Date(x.date).toLocaleDateString('de-DE',{weekday:'short',day:'2-digit',month:'2-digit'})}</td><td>${wkTime(x.dur)}</td><td>${de(x.dist/1000,2)}</td><td>${de(x.avgV,1)}</td><td>${de(x.maxV,1)}</td><td>${x.hr||'–'}</td><td><button class="btn sm ghost" data-wd="${x.id}">✕</button></td></tr>`).join('')}</table>`:'<p class="mut" style="margin:0">Noch keine Einheit gespeichert.</p>'}</div>
+     <table><tr><th>Datum</th><th>Zeit</th><th>km</th><th>Ø km/h</th><th>max</th><th>Puls</th><th></th></tr>${list.slice(0,20).map(x=>`<tr><td>${new Date(x.date).toLocaleDateString('de-DE',{weekday:'short',day:'2-digit',month:'2-digit'})}${x.rname?`<div class="mut" style="font-size:11.5px">${esc(x.rname)}</div>`:''}</td><td>${wkTime(x.dur)}</td><td>${de(x.dist/1000,2)}</td><td>${de(x.avgV,1)}</td><td>${de(x.maxV,1)}</td><td>${x.hr||'–'}</td><td><button class="btn sm ghost" data-wd="${x.id}">✕</button></td></tr>`).join('')}</table>`:'<p class="mut" style="margin:0">Noch keine Einheit gespeichert.</p>'}</div>
    <details class="panel" id="wkDet"${open?' open':''}><summary><b>Diagnose</b> <span class="mut" style="font-size:13px">– welches Protokoll spricht das Band?</span></summary>
      <p style="font-size:14px;margin:8px 0"><b id="wkVerd">${esc(wkVerdict())}</b></p>
      <pre id="wkRaw" style="white-space:pre-wrap;font-size:12px;max-height:280px;overflow:auto;background:var(--panel2);padding:10px;border-radius:10px;margin:0">${esc(wkDiagText())}</pre>
      <div class="row" style="margin-top:8px"><button class="btn sm" id="wkCopy">Diagnose kopieren</button></div></details>`;
   if($('#wkOn'))$('#wkOn').onclick=()=>{WK.all=$('#wkAll').checked;wkConnect()};
   if($('#wkOff'))$('#wkOff').onclick=()=>{try{WK.dev._pwManual=true;WK.dev.gatt.disconnect()}catch(e){}};
+  if($('#wkRtGo'))$('#wkRtGo').onclick=()=>wkRouteOpen($('#wkRt').value);
   if($('#wkGo'))$('#wkGo').onclick=wkStart;if($('#wkEnd'))$('#wkEnd').onclick=wkSave;
   if($('#wkDrop'))$('#wkDrop').onclick=()=>{WK.rec=null;renderWalk()};
   $('#wkCopy').onclick=async()=>{try{await navigator.clipboard.writeText(wkDiagText());toast('Diagnose kopiert – jetzt im Chat einfügen',3000)}catch(e){toast('Kopieren geht hier nicht – Text markieren und kopieren',4000)}};
   $$('[data-wd]').forEach(b=>b.onclick=()=>{if(b.dataset.arm){S.walks=WKL().filter(x=>x.id!==b.dataset.wd);save();renderWalk()}else{b.dataset.arm=1;b.textContent='Löschen?';setTimeout(()=>{if(b.isConnected){delete b.dataset.arm;b.textContent='✕'}},3000)}});
   wkTick()}
+
+/* ===== Auf Route laufen (3D-Welt) ===== */
+let WKLOCK=null;
+const wkSet=(id,t)=>{const e=document.getElementById(id);if(e&&e.textContent!==t)e.textContent=t};
+function wkRouteOpen(rid){
+  const r=getRoute(rid);if(!r)return toast('Route nicht gefunden',3000);if(window.WKP)return;
+  S.walkRoute=rid;save();
+  if(!WK.rec)wkStart();if(WK.rec)WK.rec.route={id:r.id,name:r.name};
+  const p=window.WKP={walk:true,route:r,dist:0,run:false,recSec:0,ghost:null,v:0,last:performance.now(),done:false,t:null};
+  wkSet('wkpName',r.name);wkSet('wkpTot',de(r.dist/1000,2));
+  $('#wkp').classList.add('on');document.body.style.overflow='hidden';
+  try{if('wakeLock'in navigator)navigator.wakeLock.request('screen').then(l=>{WKLOCK=l}).catch(()=>{})}catch(e){}
+  if(window.W3D)W3D.open(r);else wkSet('wkpMsg','3D-Welt nicht geladen');
+  p.t=setInterval(wkpTick,200);wkpTick();
+}
+function wkRouteClose(){
+  const p=window.WKP;if(!p)return;clearInterval(p.t);window.WKP=null;
+  if(window.W3D)W3D.close();
+  $('#wkp').classList.remove('on','v3d','v3dload');document.body.style.overflow='';
+  try{WKLOCK&&WKLOCK.release()}catch(e){}WKLOCK=null;renderWalk();
+}
+function wkpTick(){const p=window.WKP;if(!p)return;try{
+  const now=performance.now(),dt=Math.min(1,(now-p.last)/1000);p.last=now;
+  const fr=!!WK.dev&&now-WK.last<3000,sp=fr&&WK.speed!=null?WK.speed:0,v=sp>0.05?sp/3.6:0;
+  p.v=v;
+  if(!p.done){p.dist=Math.min(p.route.dist,p.dist+v*dt);if(p.dist>=p.route.dist-.5){p.dist=p.route.dist;p.done=true;toast('🎉 Ziel erreicht!',4000)}}
+  p.run=v>0&&!p.done;
+  const R=WK.rec,h=curHR()||(WK.hr&&now-WK.hrAt<5000?WK.hr:null),pc=p.dist/p.route.dist;
+  wkSet('wkpV',fr?de(sp,1):'–');wkSet('wkpD',de(p.dist/1000,2));wkSet('wkpT',wkTime(R?R.mov:0));wkSet('wkpH',h?String(h):'–');
+  wkSet('wkpG',de(gradeAt(p.route,p.dist),1));wkSet('wkpPct',Math.round(pc*100)+' %');$('#wkpBar').style.width=(pc*100).toFixed(1)+'%';
+  wkSet('wkpMsg',p.done?'Ziel erreicht – unten „Beenden & speichern“ tippen':!WK.dev?'Kein Laufband verbunden – im Tab „Laufband“ verbinden':!fr?'Gerade keine Daten vom Band':v===0?'Band steht – deine Figur wartet':'');
+ }catch(e){console.warn('Route-Lauf',e)}}
+$('#wkpX').onclick=wkRouteClose;
+$('#wkpEnd').onclick=()=>{wkSave();wkRouteClose()};
+$('#wk3d').onclick=()=>{if(!window.W3D)return;W3D.cycle();if(S.view3d==='off')W3D.cycle()};
 setInterval(wkTick,1000);
 
 /* ================= Fitness ================= */

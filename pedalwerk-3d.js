@@ -9,6 +9,11 @@
   const LABEL = { off: '🗺 Karte', chase: '🏔 3D', drone: '🚁 Weit', ego: '👀 Ego' };
   let T = null, LP = null;          // THREE, Lade-Promise
   let W = null;                     // aktuelle Welt
+  // Laufband-Modus: window.WKP (Lauf auf Route) ersetzt den Rad-Player P, mit eigener Oberfläche #wkp
+  const PX = () => window.WKP || (typeof P !== 'undefined' ? P : null);
+  const isW = () => !!window.WKP;
+  const hostEl = () => document.getElementById(isW() ? 'wkp3d' : 'pl3dWrap');
+  const plEl = () => document.getElementById(isW() ? 'wkp' : 'player');
 
   function loadThree() {
     if (window.THREE) return Promise.resolve(window.THREE);
@@ -20,7 +25,7 @@
     });
     return LP;
   }
-  const mode = () => (MODES.includes(S.view3d) ? S.view3d : 'chase');
+  const mode = () => { const m = MODES.includes(S.view3d) ? S.view3d : 'chase'; return m === 'off' && isW() ? 'chase' : m; };
   const isTouch = () => matchMedia('(pointer:coarse)').matches || /iPad|iPhone/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
   /* ---------- Rauschen ---------- */
@@ -250,8 +255,45 @@
     return { fir, leaf, bush, rock, firL, leafL };
   }
 
+
+  /* ---------- Läufer (Laufband-Modus) ---------- */
+  function makeWalker() {
+    const g = new T.Group(), mats = {};
+    const mat = (c, rough = .75) => mats[c] || (mats[c] = new T.MeshStandardMaterial({ color: new T.Color(c).convertSRGBToLinear(), roughness: rough }));
+    const part = (geo, c, parent, x, y, z) => { const m = new T.Mesh(geo, mat(c)); m.castShadow = true; m.position.set(x, y, z); parent.add(m); return m; };
+    const shirt = '#ff6b2c', pants = '#1b1e24', skin = '#e3b89a', shoe = '#f4f4f2';
+    const body = new T.Group(); body.rotation.x = .05; g.add(body);
+    part(new T.CylinderGeometry(.15, .13, .56, 10), shirt, body, 0, 1.2, 0);
+    part(new T.CylinderGeometry(.14, .14, .16, 10), pants, body, 0, .93, 0);
+    const head = part(new T.SphereGeometry(.105, 14, 10), skin, body, 0, 1.6, .01);
+    const cap = part(new T.SphereGeometry(.118, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), '#10283a', body, 0, 1.615, 0); cap.rotation.x = .2;
+    const legs = [], arms = [];
+    for (const [sd, ph] of [[-1, 0], [1, Math.PI]]) {
+      const hip = new T.Group(); hip.position.set(sd * .09, .92, 0); body.add(hip);
+      part(new T.CylinderGeometry(.065, .055, .44, 8), pants, hip, 0, -.22, 0);
+      const knee = new T.Group(); knee.position.y = -.44; hip.add(knee);
+      part(new T.CylinderGeometry(.052, .042, .44, 8), skin, knee, 0, -.22, 0);
+      part(new T.BoxGeometry(.09, .07, .25), shoe, knee, 0, -.46, .05);
+      legs.push({ hip, knee, ph });
+      const sh = new T.Group(); sh.position.set(sd * .2, 1.42, 0); body.add(sh);
+      part(new T.CylinderGeometry(.045, .04, .29, 8), shirt, sh, 0, -.145, 0);
+      const el = new T.Group(); el.position.y = -.29; sh.add(el);
+      part(new T.CylinderGeometry(.037, .032, .27, 8), skin, el, 0, -.135, 0);
+      part(new T.SphereGeometry(.04, 8, 6), skin, el, 0, -.28, 0);
+      arms.push({ sh, el, ph });
+    }
+    function pose(a) {
+      for (const L of legs) { const s = Math.sin(a + L.ph); L.hip.rotation.x = -.55 * s; L.knee.rotation.x = Math.max(0, Math.cos(a + L.ph)) * .9; }
+      for (const A of arms) { const s = Math.sin(a + A.ph); A.sh.rotation.x = .45 * s; A.el.rotation.x = -(.45 + .25 * Math.max(0, -s)); }
+      body.position.y = Math.abs(Math.sin(a)) * .02;
+    }
+    pose(0);
+    return { g, wheels: [], pose, head, helm: cap };
+  }
+
   /* ---------- Fahrer ---------- */
   function makeRider(ghost) {
+    if (!ghost && isW()) return makeWalker();
     const g = new T.Group(), mats = {};
     const mat = (c, rough = .7) => mats[c] || (mats[c] = ghost ? new T.MeshLambertMaterial({ color: '#dfe6ff', transparent: true, opacity: .38, depthWrite: false }) : new T.MeshStandardMaterial({ color: new T.Color(c).convertSRGBToLinear(), roughness: rough, metalness: c === '#c9ccd1' ? .5 : 0 }));
     const up = new T.Vector3(0, 1, 0), tmp = new T.Vector3();
@@ -410,7 +452,7 @@
     ren.shadowMap.enabled = true; ren.shadowMap.type = T.PCFSoftShadowMap;
     host.appendChild(ren.domElement);
     // iPadOS kann den Grafikkontext im Hintergrund verwerfen → Welt neu aufbauen
-    ren.domElement.addEventListener('webglcontextlost', e => { e.preventDefault(); if (W !== w || !w.on) return; w.on = false; setTimeout(() => { if (W === w && P && P.route) { dispose(); show(P.route); } }, 400); });
+    ren.domElement.addEventListener('webglcontextlost', e => { e.preventDefault(); if (W !== w || !w.on) return; w.on = false; setTimeout(() => { if (W === w && PX() && PX().route) { dispose(); show(PX().route); } }, 400); });
     const sc = w.scene = new T.Scene(); sc.fog = new T.Fog(HOR, 420 + 300 * w.th.alpine, 3600 + 1600 * w.th.alpine);   // klare Bergluft: weiter sehen
     w.cam = new T.PerspectiveCamera(60, 1, .2, 6000);
     sky(w);
@@ -606,16 +648,16 @@
   function frame(now) {
     const w = W; if (!w || !w.on) return; w.raf = requestAnimationFrame(frame);
     const dt = Math.min(.1, (now - w.lastT) / 1000); w.lastT = now;
-    if (!P || !P.route) return;
-    const running = !!P.run;
+    if (!PX() || !PX().route) return;
+    const running = !!PX().run;
     // geglättete Position (P.dist springt alle 250 ms)
-    const target = P.dist || 0; const err = target - w.d;
+    const target = PX().dist || 0; const err = target - w.d;
     if (Math.abs(err) > 60) w.d = target; else { w.v += ((running ? Math.max(0, err * 2.2) : 0) - w.v) * Math.min(1, dt * 2.5); w.d += w.v * dt; if (w.d > target + 3) w.d = target + 3; }
     const lane = 1.3, me = Object.assign({}, placeRider(w, w.me, w.d, lane)), spd = w.v;
-    w.crank += ((typeof fresh === 'function' && fresh() && BT.cad) ? BT.cad : running && spd > .5 ? 82 : 0) / 60 * Math.PI * 2 * dt; w.me.pose(w.crank);
+    w.crank += (isW() ? spd * 4.9 : ((typeof fresh === 'function' && fresh() && BT.cad) ? BT.cad : running && spd > .5 ? 82 : 0) / 60 * Math.PI * 2) * dt; w.me.pose(w.crank);
     w.me.wheels.forEach(x => x.rotation.x += spd / .34 * dt);
     // Geist (Bestfahrt oder letzte Fahrt) – nur im Streckenmodus; im ERG ist die Position vorgegeben
-    const gh = P.ghost && P.recSec != null && typeof BT !== 'undefined' && BT.ctl === 'sim' ? P.ghost[Math.min(P.recSec, P.ghost.length - 1)] : null;
+    const gh = PX().ghost && PX().recSec != null && typeof BT !== 'undefined' && BT.ctl === 'sim' ? PX().ghost[Math.min(PX().recSec, PX().ghost.length - 1)] : null;
     w.gh.g.visible = gh != null && Math.abs(gh - w.d) < 400;
     if (w.gh.g.visible) { w.ghD = w.ghD == null ? gh : w.ghD + (gh - w.ghD) * Math.min(1, dt * 2); placeRider(w, w.gh, w.ghD, .35); w.ghCrank += (running ? 85 : 0) / 60 * 6.283 * dt; w.gh.pose(w.ghCrank); }
     // Gelände nachziehen
@@ -728,8 +770,8 @@
 
   /* ---------- Umsehen per Finger oder Maus ---------- */
   const LOOK = { on: false, yaw: 0, pitch: 0, x: 0, y: 0, id: null };
-  { const pl = document.getElementById('player');
-    pl.addEventListener('pointerdown', e => { if (!W || !W.on || LOOK.on || e.target.closest('button,.pl-route,.pl-tiles,.pl-main')) return; LOOK.on = true; LOOK.id = e.pointerId; LOOK.x = e.clientX; LOOK.y = e.clientY; });
+  { for (const id of ['player', 'wkp']) { const pl = document.getElementById(id); if (!pl) continue;
+    pl.addEventListener('pointerdown', e => { if (!W || !W.on || LOOK.on || e.target.closest('button,.pl-route,.pl-tiles,.pl-main,.wkp-hud')) return; LOOK.on = true; LOOK.id = e.pointerId; LOOK.x = e.clientX; LOOK.y = e.clientY; }); }
     addEventListener('pointermove', e => { if (!LOOK.on || e.pointerId !== LOOK.id) return; LOOK.yaw = Math.max(-3.1, Math.min(3.1, LOOK.yaw - (e.clientX - LOOK.x) * .006)); LOOK.pitch = Math.max(-.5, Math.min(.5, LOOK.pitch - (e.clientY - LOOK.y) * .003)); LOOK.x = e.clientX; LOOK.y = e.clientY; });
     const up = e => { if (e.pointerId === LOOK.id) { LOOK.on = false; LOOK.id = null; } }; addEventListener('pointerup', up); addEventListener('pointercancel', up); }
 
@@ -739,26 +781,26 @@
     try { W.scene.traverse(m => { if (m.geometry) m.geometry.dispose(); if (m.material) [].concat(m.material).forEach(x => { if (x.map) x.map.dispose(); x.dispose(); }); }); W.ren.dispose(); W.ren.forceContextLoss && W.ren.forceContextLoss(); } catch (e) { }
     W.ren.domElement.remove(); W = null;
   }
-  function label() { const b = document.getElementById('pl3d'); if (b) b.textContent = LABEL[mode()]; }
+  function label() { for (const id of ['pl3d', 'wk3d']) { const b = document.getElementById(id); if (b) b.textContent = LABEL[mode()]; } }
   async function show(route) {
-    const host = document.getElementById('pl3dWrap'), pl = document.getElementById('player');
+    const host = hostEl(), pl = plEl();
     if (!route || mode() === 'off') { dispose(); pl.classList.remove('v3d'); return; }
     pl.classList.add('v3d', 'v3dload'); pl.dataset.load = '🏔 3D-Welt wird gebaut …';
     if (W && W.r === route) { W.camP = null; pl.classList.remove('v3dload'); return; }
     dispose();
     try {
-      T = await loadThree(); if (!P || P.route !== route || mode() === 'off') return;
+      T = await loadThree(); if (!PX() || PX().route !== route || mode() === 'off') return;
       let dem = null;
       if (S.dem3d !== false) {
         pl.dataset.load = '⛰ Echtes Gelände wird geladen …';
         try { dem = await loadDEM(route, (a, b) => { pl.dataset.load = `⛰ Echtes Gelände: ${Math.round(a / b * 100)} %`; }); } catch (e) { console.warn(e); }
-        if (!P || P.route !== route || mode() === 'off') return;
+        if (!PX() || PX().route !== route || mode() === 'off') return;
         if (!dem) toast('Geländedaten nicht erreichbar – Landschaft wird aus der GPX-Datei erzeugt', 3000);
         pl.dataset.load = '🏔 3D-Welt wird gebaut …';
       }
       await new Promise(r => setTimeout(r, 30));
       if (W) return;
-      const w = buildWorld(route, host, dem); w.d = P.dist || 0; w.on = true; resize(); w.lastT = performance.now(); w.raf = requestAnimationFrame(frame);
+      const w = buildWorld(route, host, dem); w.d = PX().dist || 0; w.on = true; resize(); w.lastT = performance.now(); w.raf = requestAnimationFrame(frame);
     } catch (e) {
       console.error(e); dispose(); pl.classList.remove('v3d'); S.view3d = 'off'; label();
       toast('3D nicht verfügbar: ' + (e.message || e), 3500);
@@ -769,13 +811,13 @@
     // Höhen für GPX-Punkte aus dem Geländemodell (für Routen ohne Höhendaten)
     async elevations(pts, prog) { let k = tilesFor(pts, 12, 150); if (k.length > 90) k = tilesFor(pts, 11, 150); const s = await loadKeys(k, prog); return s ? pts.map(p => s(p[0], p[1])) : null; },
     open(route) {
-      const b = document.getElementById('pl3d'); if (b) b.style.display = route ? '' : 'none';
+      if (!isW()) { const b = document.getElementById('pl3d'); if (b) b.style.display = route ? '' : 'none'; }
       label(); show(route);
     },
-    close() { dispose(); const pl = document.getElementById('player'); pl && pl.classList.remove('v3d', 'v3dload'); },
+    close() { dispose(); for (const id of ['player', 'wkp']) { const pl = document.getElementById(id); pl && pl.classList.remove('v3d', 'v3dload'); } },
     cycle() {
       const i = MODES.indexOf(mode()); S.view3d = MODES[(i + 1) % MODES.length]; save(); label();
-      if (P && P.route) show(P.route);
+      if (PX() && PX().route) show(PX().route);
       toast({ off: 'Ansicht: Karte & Profil', chase: '3D: Kamera hinter dir', drone: '3D: Weitblick von oben', ego: '3D: aus deiner Sicht' }[S.view3d], 1500);
     }
   };
