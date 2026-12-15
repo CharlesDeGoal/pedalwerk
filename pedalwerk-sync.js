@@ -81,10 +81,10 @@
   }
 
   /* ---------- Gelöschtes merken, damit es nicht von anderen Geräten zurückkommt ---------- */
-  const idsNow = () => ({ log: new Set(S.log.map(x => x.id)), custom: new Set(S.custom.map(x => x.id)), routes: new Set(ROUTES.map(x => x.id)), walks: new Set((S.walks || []).map(x => x.id)) });
+  const idsNow = () => ({ log: new Set(S.log.map(x => x.id)), custom: new Set(S.custom.map(x => x.id)), routes: new Set(ROUTES.map(x => x.id)), walks: new Set((S.walks || []).map(x => x.id)), wkPlans: new Set((S.wkPlans || []).map(x => x.id)) });
   function trackDeletes() {
     const now = idsNow(); S.tomb = S.tomb || {};
-    if (prevIds) for (const k of ['log', 'custom', 'routes', 'walks']) {
+    if (prevIds) for (const k of ['log', 'custom', 'routes', 'walks', 'wkPlans']) {
       prevIds[k].forEach(id => { if (!now[k].has(id)) S.tomb[k + ':' + id] = Date.now(); });
       now[k].forEach(id => { delete S.tomb[k + ':' + id]; });
     }
@@ -94,33 +94,48 @@
   function applyTombs() {
     const t = S.tomb || {}; let n = 0;
     const f = (arr, k) => arr.filter(x => { const gone = t[k + ':' + x.id]; if (gone) n++; return !gone; });
-    S.log = f(S.log, 'log'); S.custom = f(S.custom, 'custom'); ROUTES = f(ROUTES, 'routes'); S.walks = f(S.walks || [], 'walks');
+    S.log = f(S.log, 'log'); S.custom = f(S.custom, 'custom'); ROUTES = f(ROUTES, 'routes'); S.walks = f(S.walks || [], 'walks'); S.wkPlans = f(S.wkPlans || [], 'wkPlans');
     return n;
   }
 
   /* ---------- Zusammenführen ---------- */
   function mergeRemote(o) {
     let changed = 0;
-    const before = JSON.stringify([S.log.length, S.custom.length, S.ftp, S.weight, Object.keys(S.plan).length, ROUTES.length, (S.walks || []).length]);
+    const before = JSON.stringify([S.log.length, S.custom.length, S.ftp, S.weight, Object.keys(S.plan).length, ROUTES.length, (S.walks || []).length, S.wkPlans || [], setSig()]);
     const newer = (o.savedAt || 0) > (S.savedAt || 0);
+    walkMax0 = S.wkMax;
     const mine = Object.fromEntries(SETK.map(k => [k, S[k]]));
     changed += mergeState(o);
     // Einstellungen (FTP, Gewicht …): es gewinnt die zuletzt wirklich geänderte, nicht die zuletzt gespeicherte
     if ((o.setAt || 0) > (S.setAt || 0)) { SETK.forEach(k => { if (o[k] != null) S[k] = o[k]; }); S.setAt = o.setAt; }
     else SETK.forEach(k => { if (mine[k] === undefined) delete S[k]; else S[k] = mine[k]; });
+    if (C.v !== 2) firstWalkMerge(o);
     lastSig = setSig();
+    { const ids = new Set((S.wkPlans || []).map(w => w.id)); S.wkPlans = (S.wkPlans || []).concat((o.wkPlans || []).filter(w => w && w.id && !ids.has(w.id))); }
     S.tomb = Object.assign({}, o.tomb || {}, S.tomb || {});
     if (newer) {   // bearbeitete eigene Workouts und Plan-Häkchen vom neueren Stand übernehmen
       const byId = new Map((o.custom || []).map(w => [w.id, w]));
       S.custom = S.custom.map(w => byId.get(w.id) || w);
+      const wp = new Map((o.wkPlans || []).map(w => [w.id, w]));
+      S.wkPlans = S.wkPlans.map(w => wp.get(w.id) || w);
       Object.assign(S.plan, o.plan || {});
     }
     if (Array.isArray(o.routes)) { const ids = new Set(ROUTES.map(r => r.id)); o.routes.forEach(r => { if (r && r.id && !ids.has(r.id)) ROUTES.push(r); }); }
     applyTombs();
-    const after = JSON.stringify([S.log.length, S.custom.length, S.ftp, S.weight, Object.keys(S.plan).length, ROUTES.length, (S.walks || []).length]);
+    const after = JSON.stringify([S.log.length, S.custom.length, S.ftp, S.weight, Object.keys(S.plan).length, ROUTES.length, (S.walks || []).length, S.wkPlans || [], setSig()]);
     return changed || before !== after || newer;
   }
-  const SETK = ['ftp', 'weight', 'goal', 'vgear', 'gear', 'gen', 'clickMap', 'zone', 'month', 'voice', 'speedSrc', 'road', 'cDur', 'dem3d'];
+  const SETK = ['ftp', 'weight', 'goal', 'vgear', 'gear', 'gen', 'clickMap', 'zone', 'month', 'voice', 'speedSrc', 'road', 'cDur', 'dem3d', 'wkMax', 'wkPlan', 'birthYear', 'sex'];
+  // Einmalig pro Gerät: Laufband-Einstellungen wurden früher nicht abgeglichen. Lücken füllen;
+  // beim Höchsttempo schlägt ein selbst gesetzter Wert den Standard (13,5), sonst gilt der niedrigere.
+  function firstWalkMerge(o) {
+    const was = setSig();
+    for (const k of ['wkPlan', 'birthYear', 'sex']) if (S[k] == null && o[k] != null) S[k] = o[k];
+    const own = [walkMax0, o.wkMax].filter(v => v != null && v !== 13.5);
+    if (own.length) S.wkMax = Math.min(...own);
+    if (setSig() !== was) S.setAt = Date.now();
+  }
+  let walkMax0 = null;
   const setSig = () => JSON.stringify(SETK.map(k => S[k] ?? null));
   let lastSig = null;
   function noteSettings() { const g = setSig(); if (lastSig != null && g !== lastSig) S.setAt = Date.now(); lastSig = g; }
@@ -130,14 +145,14 @@
   async function pull(force) {
     const meta = await rpc('files/get_metadata', { path: F_STATE });
     let changed = false;
-    if (!meta._notFound && (force || meta.rev !== C.rev)) {
+    if (!meta._notFound && (force || C.v !== 2 || meta.rev !== C.rev)) {
       const d = await download(F_STATE);
       if (d) {
         let o = null; try { o = JSON.parse(d.text); } catch (e) { }
         if (o) {
           pulling = true;
           try { changed = mergeRemote(o); } finally { pulling = false; }
-          C.rev = d.rev; keep();
+          C.rev = d.rev; C.v = 2; keep();
         }
       }
     }
