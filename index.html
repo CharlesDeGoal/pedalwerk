@@ -339,6 +339,7 @@ h2,h3,.logo{letter-spacing:-.02em}h2{font-size:24px}h3{font-size:17px;font-weigh
     <button data-v="train" class="on">Training</button>
     <button data-v="route">Routen</button>
     <button data-v="fit">Fitness</button>
+    <button data-v="walk">Laufband</button>
   </nav>
 </header>
 
@@ -440,6 +441,11 @@ h2,h3,.logo{letter-spacing:-.02em}h2{font-size:24px}h3{font-size:17px;font-weigh
       <div class="row" style="margin-top:10px" id="autoBkRow"></div>
       <div class="mut" style="font-size:12.5px;margin-top:6px" id="autoBkInfo"></div>
     </div>
+  </section>
+  <!-- Laufband -->
+  <section class="view" id="v-walk">
+    <h2>Laufband</h2>
+    <div id="walkBody"></div>
   </section>
 </main>
 
@@ -718,7 +724,7 @@ function parseErg(txt,fname){
 const safeName=s=>String(s).replace(/[^\w\-äöüÄÖÜß ]+/g,'').trim().replace(/\s+/g,'_')||'workout';
 
 /* ================= Navigation & Header ================= */
-$('#nav').onclick=e=>{const b=e.target.closest('button');if(!b)return;$$('#nav button').forEach(x=>x.classList.toggle('on',x===b));$$('.view').forEach(v=>v.classList.toggle('on',v.id==='v-'+b.dataset.v));window.scrollTo(0,0);if(b.dataset.v==='fit')renderFitness()};
+$('#nav').onclick=e=>{const b=e.target.closest('button');if(!b)return;$$('#nav button').forEach(x=>x.classList.toggle('on',x===b));$$('.view').forEach(v=>v.classList.toggle('on',v.id==='v-'+b.dataset.v));window.scrollTo(0,0);if(b.dataset.v==='fit')renderFitness();if(b.dataset.v==='walk')renderWalk()};
 function go(v){$(`#nav button[data-v="${v}"]`).click()}
 const ftpIn=$('#ftpIn');ftpIn.value=S.ftp;
 ftpIn.onchange=()=>{const v=+ftpIn.value;if(v>=80&&v<=600){setFtp(v);toast(`FTP: ${v} W`)}else ftpIn.value=S.ftp};
@@ -1651,6 +1657,151 @@ function peerWire(rerender){
   const sv=$('#pgSave');if(sv)sv.onclick=()=>{const y=+$('#pgBy').value,cy=new Date().getFullYear();if(!(y>=1930&&y<=cy-14))return toast('Bitte gültiges Geburtsjahr eingeben');S.birthYear=y;S.sex=$('#pgSex').value;save();rerender()};
   const ed=$('#pgEdit');if(ed)ed.onclick=ev=>{ev.preventDefault();const s=$('#pgSet');s.style.display=s.style.display==='none'?'':'none'}}
 
+/* ================= Laufband (Walking Pad) – Bluetooth nur lesen ================= */
+// Datenformat „Treadmill Data“ (0x2ACD) nach dem Bluetooth-Standard FTMS: Flags (16 Bit), dann nur die Felder, deren Bit gesetzt ist
+// (Geschwindigkeit ist die Ausnahme: sie fehlt, wenn Bit 0 gesetzt ist). Geschwindigkeit in 1/100 km/h, Strecke in m (3 Byte),
+// Steigung in 1/10 %. Die Größe der Pace-Felder (Bit 5/6) ist in den geprüften Quellen widersprüchlich – deshalb wird die
+// Paketlänge geprüft und beide Varianten werden ausprobiert.
+const WK={dev:null,svcs:[],raw:[],info:[],errs:[],subs:[],all:true,count:0,t0:0,last:0,speed:null,dist:null,incl:null,kcal:null,power:null,hr:null,hrAt:0,elapsed:null,p:null,fmt:'',pk:'',rec:null,lastId:null};
+const WKL=()=>S.walks||(S.walks=[]);
+const WK_OPT=['1800','180a','180f','180d','1826','1814','fe00','fff0','ffe0','ffd0','ffc0','ffb0','fee0'].map(x=>`0000${x}-0000-1000-8000-00805f9b34fb`);
+const wkHex=dv=>[...new Uint8Array(dv.buffer,dv.byteOffset,dv.byteLength)].map(b=>b.toString(16).padStart(2,'0')).join(' ');
+const wkShort=u=>{u=String(u).toLowerCase();return/^0000[0-9a-f]{4}-0000-1000-8000-00805f9b34fb$/.test(u)?u.slice(4,8):u};
+const wkTime=s=>{s=Math.max(0,Math.round(s));const h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60;return(h?h+':'+String(m).padStart(2,'0'):m)+':'+String(x).padStart(2,'0')};
+const wkMed=a=>{const s=[...a].sort((x,y)=>x-y),h=s.length>>1;return s.length%2?s[h]:(s[h-1]+s[h])/2};
+function wkParseTm(dv){
+  const L=dv.byteLength;if(L<2)return null;
+  const fl=dv.getUint16(0,true),r={flags:fl,L};let o=2;
+  try{
+    if(!(fl&1)){r.speed=dv.getUint16(o,true)/100;o+=2}
+    if(fl&2){r.avg=dv.getUint16(o,true)/100;o+=2}
+    if(fl&4){r.dist=dv.getUint8(o)|dv.getUint8(o+1)<<8|dv.getUint8(o+2)<<16;o+=3}
+    if(fl&8){r.incl=dv.getInt16(o,true)/10;r.ramp=dv.getInt16(o+2,true)/10;o+=4}
+    if(fl&16){r.gain=dv.getUint16(o,true)/10;r.loss=dv.getUint16(o+2,true)/10;o+=4}
+  }catch(e){r.layout='unklar (Paket zu kurz)';return r}
+  const o1=o,tail=ps=>{try{let p=o1;const v={};
+    if(fl&32)p+=ps;if(fl&64)p+=ps;
+    if(fl&128){v.kcal=dv.getUint16(p,true);if(v.kcal===0xffff)v.kcal=null;p+=5}
+    if(fl&256){v.hr=dv.getUint8(p);p+=1}
+    if(fl&512)p+=1;
+    if(fl&1024){v.elapsed=dv.getUint16(p,true);p+=2}
+    if(fl&2048)p+=2;
+    if(fl&4096){v.power=dv.getInt16(p+2,true);p+=4}
+    return{p,v}}catch(e){return null}};
+  const A=tail(1),B=tail(2);let pick=null;
+  if(A&&A.p===L){pick=A;r.layout='Standard'}
+  else if(B&&B.p===L){pick=B;r.layout='Standard (Pace 2 Byte)'}
+  else if(A&&A.p<L&&(fl>>13)){pick=A;r.layout=`Herstellererweiterung (Bit ${[13,14,15].filter(b=>fl>>b&1).join('/')}, +${L-A.p} Byte)`}
+  else r.layout=`unklar (erwartet ${A?A.p:'?'} oder ${B?B.p:'?'} Byte, empfangen ${L})`;
+  if(pick)Object.assign(r,pick.v);
+  return r}
+function wkData(cu,dv){
+  WK.count++;const now=performance.now();
+  if(cu==='2acd'){const r=wkParseTm(dv);WK.pk=wkHex(dv);if(!r)return;WK.p=r;WK.fmt=r.layout;
+    if(r.speed!=null)WK.speed=r.speed;if(r.dist!=null)WK.dist=r.dist;if(r.incl!=null)WK.incl=r.incl;if(r.kcal!=null)WK.kcal=r.kcal;
+    if(r.power!=null)WK.power=r.power;if(r.elapsed!=null)WK.elapsed=r.elapsed;if(r.hr){WK.hr=r.hr;WK.hrAt=now}WK.last=now;return}
+  if(cu==='2a37'){const f=dv.getUint8(0);WK.hr=f&1?dv.getUint16(1,true):dv.getUint8(1);WK.hrAt=now;return}
+  WK.raw.push({t:Math.round((now-WK.t0)/100)/10,u:cu,h:wkHex(dv)});if(WK.raw.length>120)WK.raw.shift()}
+const wkRead=c=>Promise.race([c.readValue(),wait(3000).then(()=>{throw new Error('Zeitüberschreitung')})]);
+async function wkSetup(dev){
+  const srv=await btStep('Verbinden',dev.gatt.connect());
+  let svcs=[];try{svcs=await srv.getPrimaryServices()}catch(e){console.warn('Laufband Dienste',e)}
+  WK.svcs=[];WK.info=[];WK.errs=[];WK.subs=[];WK.count=0;WK.t0=performance.now();WK.last=0;WK.p=null;WK.fmt='';WK.pk='';WK.raw=[];
+  WK.speed=WK.dist=WK.incl=WK.kcal=WK.power=WK.hr=WK.elapsed=null;
+  for(const s of svcs){const o={uuid:wkShort(s.uuid),chars:[]};
+    try{for(const c of await s.getCharacteristics())o.chars.push({uuid:wkShort(c.uuid),props:Object.keys(c.properties||{}).filter(k=>c.properties[k]),ch:c})}catch(e){o.err=String(e&&e.message||e)}
+    WK.svcs.push(o)}
+  WK.dev=dev;
+  for(const s of WK.svcs){
+    if(s.uuid==='180a')for(const c of s.chars)if(c.props.includes('read')){try{const v=await wkRead(c.ch);WK.info.push(c.uuid+': '+new TextDecoder().decode(v).replace(/[^\x20-\x7e]/g,'?'))}catch(e){}}
+    if(s.uuid==='1826')for(const c of s.chars)if(c.uuid==='2acc'){try{WK.info.push('FTMS-Funktionen (2acc): '+wkHex(await wkRead(c.ch)))}catch(e){}}}
+  for(const s of WK.svcs){if(s.uuid==='1801')continue;
+    for(const c of s.chars){if(!(c.props.includes('notify')||c.props.includes('indicate')))continue;
+      if(c.uuid==='2acd'||c.uuid==='2a37'||WK.all){try{onceListen(c.ch,e=>wkData(c.uuid,e.target.value));await c.ch.startNotifications();WK.subs.push(c.uuid)}catch(e){WK.errs.push(c.uuid+': '+(e&&e.message||e))}}}}
+  renderWalk()}
+async function wkConnect(){
+  if(!navigator.bluetooth)return btHelp();
+  try{const dev=await btStep('Gerätesuche',navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:WK_OPT}));
+    dev._pwManual=false;
+    if(!dev._pwD){dev._pwD=1;dev.addEventListener('gattserverdisconnected',()=>{if(WK.dev===dev)WK.dev=null;renderWalk();
+      if(dev._pwManual)return toast('Laufband getrennt');toast('Laufband-Verbindung weg – verbinde neu…',3000);autoReconnect(dev,'Laufband',wkSetup,()=>!WK.dev)})}
+    toast('Verbinde…');await wkSetup(dev);toast(`✔ ${dev.name||'Laufband'} verbunden`);
+  }catch(e){if(e&&e.name==='NotFoundError')return toast('Abgebrochen');btHelp(e)}}
+function wkVerdict(){
+  if(!WK.svcs.length)return'–';
+  const f=WK.svcs.find(s=>s.uuid==='1826');
+  if(f){if(!f.chars.some(c=>c.uuid==='2acd'))return'FTMS-Dienst ohne Laufband-Daten (Merkmal 2ACD fehlt)';
+    return WK.p?`FTMS (Standard) – Messwerte kommen an, Format: ${WK.fmt}`:'FTMS (Standard) – bisher keine Messwerte (Band einschalten und loslaufen lassen; manche Modelle senden erst nach einer Hersteller-Freischaltung)'}
+  return'Kein FTMS – Hersteller-Protokoll, Dienste: '+(WK.svcs.filter(s=>!['1800','1801','180a','180f'].includes(s.uuid)).map(s=>s.uuid).join(', ')||'keine')}
+function wkDiagText(){
+  const L=[`Gerät: ${WK.dev?WK.dev.name||'?':'nicht verbunden'}`,`Erkannt: ${wkVerdict()}`,`Meldungen empfangen: ${WK.count} (abonniert: ${WK.subs.join(', ')||'–'})`];
+  WK.info.forEach(i=>L.push(i));
+  L.push('','Dienste:');WK.svcs.forEach(s=>{L.push(' '+s.uuid+(s.err?'  Fehler: '+s.err:''));s.chars.forEach(c=>L.push('   '+c.uuid+'  '+c.props.join(',')))});
+  if(WK.pk)L.push('','Letztes Laufband-Paket (2acd): '+WK.pk);
+  if(WK.errs.length)L.push('','Fehler: '+WK.errs.join(' | '));
+  if(WK.raw.length)L.push('','Weitere Meldungen (Zeit s, Merkmal, Bytes):',...WK.raw.slice(-40).map(x=>`${x.t}  ${x.u}  ${x.h}`));
+  return L.join('\n')}
+function wkInsights(w){
+  const pr=WKL().filter(x=>x.id!==w.id&&x.date<w.date).sort((a,b)=>b.date-a.date),o=[];
+  o.push(`${de(w.dist/1000,2)} km in ${wkTime(w.dur)} bei Ø ${de(w.avgV,1)} km/h (Spitze ${de(w.maxV,1)} km/h).`);
+  if(pr.length>=3){const m=wkMed(pr.slice(0,10).map(x=>x.avgV)),d=(w.avgV/m-1)*100;
+    o.push(Math.abs(d)<3?`Tempo wie sonst: dein Schnitt der letzten ${Math.min(10,pr.length)} Einheiten liegt bei ${de(m,1)} km/h.`:`${de(Math.abs(d),0)} % ${d>0?'schneller':'langsamer'} als dein Schnitt der letzten ${Math.min(10,pr.length)} Einheiten (${de(m,1)} km/h).`)}
+  else o.push('Ab drei gespeicherten Einheiten vergleiche ich dein Tempo mit deinem eigenen Schnitt.');
+  if(pr.length){if(w.dist>Math.max(...pr.map(x=>x.dist)))o.push('🏆 Weiteste Strecke bisher.');if(w.dur>Math.max(...pr.map(x=>x.dur)))o.push('🏆 Längste Einheit bisher.')}
+  if(w.hr)o.push(`Ø Puls ${w.hr} (max ${w.hrMax}).`);
+  const wk=weekKey(w.date),W=WKL().filter(x=>weekKey(x.date)===wk);
+  o.push(`Diese Woche: ${W.length} Einheit${W.length===1?'':'en'}, ${de(W.reduce((a,x)=>a+x.dist,0)/1000,1)} km, ${Math.round(W.reduce((a,x)=>a+x.dur,0)/60)} min.`);
+  return o}
+function wkStart(){const fr0=!!WK.dev&&performance.now()-WK.last<3000;WK.rec={start:Date.now(),wall:0,mov:0,sumV:0,maxV:0,int:0,dd:0,pd:fr0&&WK.dist!=null?WK.dist:null,hasD:false,hs:0,hn:0,hMax:0};WK.lastId=null;renderWalk()}
+function wkSave(){
+  const R=WK.rec;if(!R)return;const dist=Math.round(R.hasD?R.dd:R.int);
+  if(R.mov<30||dist<10){WK.rec=null;renderWalk();return toast('Zu kurz – nicht gespeichert',3000)}
+  const e={id:uid(),date:R.start,dur:R.mov,wall:R.wall,dist,avgV:R.sumV/R.mov,maxV:R.maxV,hr:R.hn?Math.round(R.hs/R.hn):null,hrMax:R.hn?R.hMax:null,dev:WK.dev?WK.dev.name||'':'',src:R.hasD?'Band':'Tempo'};
+  WKL().push(e);save();WK.rec=null;WK.lastId=e.id;renderWalk();toast('Laufband-Einheit gespeichert',2500)}
+function wkTick(){try{
+  const now=performance.now(),fr=!!WK.dev&&now-WK.last<3000,v=fr?WK.speed:null,R=WK.rec;
+  if(R){R.wall=Math.round((Date.now()-R.start)/1000);
+    if(fr&&WK.dist!=null){if(R.pd!=null)R.dd+=WK.dist>=R.pd?WK.dist-R.pd:WK.dist;R.pd=WK.dist;R.hasD=true}
+    if(fr&&v!=null&&v>0.05){R.mov++;R.sumV+=v;R.maxV=Math.max(R.maxV,v);R.int+=v/3.6;
+      const h=curHR()||(WK.hr&&now-WK.hrAt<5000?WK.hr:null);if(h){R.hs+=h;R.hn++;R.hMax=Math.max(R.hMax,h)}}}
+  const set=(id,t)=>{const e=document.getElementById(id);if(e&&e.textContent!==t)e.textContent=t};
+  if(!document.getElementById('wkV'))return;
+  const dm=R?(R.hasD?R.dd:R.int):(fr&&WK.dist!=null?WK.dist:null),tm=R?R.mov:(fr&&WK.elapsed!=null?WK.elapsed:null),h=curHR()||(WK.hr&&now-WK.hrAt<5000?WK.hr:null);
+  set('wkV',v!=null?de(v,1):'–');set('wkD',dm!=null?de(dm/1000,2):'–');set('wkT',tm!=null?wkTime(tm):'–');set('wkH',h?String(h):'–');
+  set('wkX',[WK.incl!=null&&fr?`Steigung ${de(WK.incl,1)} %`:'',WK.kcal!=null&&fr?`Energie (vom Band) ${WK.kcal} kcal`:'',WK.power!=null&&fr?`Leistung ${WK.power} W`:''].filter(Boolean).join(' · '));
+  set('wkRec',R?`Aufzeichnung läuft · Bewegungszeit ${wkTime(R.mov)} · gesamt ${wkTime(R.wall)}${fr?'':' · ⚠ gerade keine Daten vom Band'}`:'');
+  set('wkHint',WK.dev&&!WK.count&&now-WK.t0>8000?'Noch keine Daten vom Band. Band einschalten, kurz loslaufen lassen und die Hersteller-App schließen (das Band spricht meist nur mit einer App).':'');
+  set('wkVerd',wkVerdict());const det=document.getElementById('wkDet');if(det&&det.open)set('wkRaw',wkDiagText())}catch(e){console.warn('Laufband',e)}}
+function renderWalk(){
+  const el=document.getElementById('walkBody');if(!el)return;
+  const open=(document.getElementById('wkDet')||{}).open,c=WK.dev,list=[...WKL()].sort((a,b)=>b.date-a.date),last=WK.lastId?list.find(x=>x.id===WK.lastId):null;
+  const wk=weekKey(Date.now()),W=list.filter(x=>weekKey(x.date)===wk);
+  el.innerHTML=`<div class="panel"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><div><b>Walking Pad</b>
+     <div class="mut" style="font-size:13px">${c?esc(c.name||'Laufband')+' verbunden':'Noch nicht verbunden'} · nur lesen – es werden keine Befehle an das Band gesendet</div></div>
+     <div class="row">${c?'<button class="btn sm" id="wkOff">Trennen</button>':'<button class="btn pri" id="wkOn">🔗 Laufband suchen</button>'}</div></div>
+     ${c?'':`<label style="display:flex;gap:8px;align-items:center;font-size:13.5px;margin-top:10px"><input type="checkbox" id="wkAll"${WK.all?' checked':''}> Alle Meldungen des Bands mitschneiden (für die Diagnose, empfohlen beim ersten Mal)</label>
+     <div class="howto" style="margin-top:10px">• Band einschalten, Hersteller-App auf dem Handy schließen.<br>• Mac-App: ersten Treffer mit dem Namen des Bands wählen. iPad: Bluetooth geht nur in Bluefy.<br>• Danach unter „Diagnose“ nachsehen, welches Protokoll das Band spricht.</div>`}
+     <div id="wkHint" class="mut" style="font-size:13px;margin-top:8px;color:var(--acc2)"></div></div>
+   <div class="stats"><div class="stat"><div class="v" id="wkV">–</div><div class="l">km/h</div></div><div class="stat"><div class="v" id="wkD">–</div><div class="l">km</div></div><div class="stat"><div class="v" id="wkT">–</div><div class="l">Zeit</div></div><div class="stat"><div class="v" id="wkH">–</div><div class="l">Puls</div></div></div>
+   <div id="wkX" class="mut" style="font-size:13px;margin:6px 0"></div>
+   <div class="panel"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><div id="wkRec" class="mut" style="font-size:13.5px">${WK.rec?'':'Zum Aufzeichnen einer Einheit erst verbinden, dann „Start“.'}</div>
+     <div class="row">${WK.rec?'<button class="btn pri" id="wkEnd">Beenden &amp; speichern</button><button class="btn ghost" id="wkDrop">Verwerfen</button>':`<button class="btn pri" id="wkGo"${c?'':' disabled'}>▶ Start</button>`}</div></div></div>
+   ${last?`<div class="panel" style="border-color:rgba(255,176,32,.4)"><h3>Einschätzung der letzten Einheit</h3><ul style="margin:0;padding-left:18px;line-height:1.6;font-size:14.5px">${wkInsights(last).map(i=>`<li>${i}</li>`).join('')}</ul></div>`:''}
+   <div class="panel"><h3>Deine Laufband-Einheiten</h3>${list.length?`<div class="mut" style="font-size:13px;margin-bottom:6px">Diese Woche: ${W.length} Einheit${W.length===1?'':'en'} · ${de(W.reduce((a,x)=>a+x.dist,0)/1000,1)} km · ${Math.round(W.reduce((a,x)=>a+x.dur,0)/60)} min · insgesamt ${list.length} Einheiten, ${de(list.reduce((a,x)=>a+x.dist,0)/1000,1)} km</div>
+     <table><tr><th>Datum</th><th>Zeit</th><th>km</th><th>Ø km/h</th><th>max</th><th>Puls</th><th></th></tr>${list.slice(0,20).map(x=>`<tr><td>${new Date(x.date).toLocaleDateString('de-DE',{weekday:'short',day:'2-digit',month:'2-digit'})}</td><td>${wkTime(x.dur)}</td><td>${de(x.dist/1000,2)}</td><td>${de(x.avgV,1)}</td><td>${de(x.maxV,1)}</td><td>${x.hr||'–'}</td><td><button class="btn sm ghost" data-wd="${x.id}">✕</button></td></tr>`).join('')}</table>`:'<p class="mut" style="margin:0">Noch keine Einheit gespeichert.</p>'}</div>
+   <details class="panel" id="wkDet"${open?' open':''}><summary><b>Diagnose</b> <span class="mut" style="font-size:13px">– welches Protokoll spricht das Band?</span></summary>
+     <p style="font-size:14px;margin:8px 0"><b id="wkVerd">${esc(wkVerdict())}</b></p>
+     <pre id="wkRaw" style="white-space:pre-wrap;font-size:12px;max-height:280px;overflow:auto;background:var(--panel2);padding:10px;border-radius:10px;margin:0">${esc(wkDiagText())}</pre>
+     <div class="row" style="margin-top:8px"><button class="btn sm" id="wkCopy">Diagnose kopieren</button></div></details>`;
+  if($('#wkOn'))$('#wkOn').onclick=()=>{WK.all=$('#wkAll').checked;wkConnect()};
+  if($('#wkOff'))$('#wkOff').onclick=()=>{try{WK.dev._pwManual=true;WK.dev.gatt.disconnect()}catch(e){}};
+  if($('#wkGo'))$('#wkGo').onclick=wkStart;if($('#wkEnd'))$('#wkEnd').onclick=wkSave;
+  if($('#wkDrop'))$('#wkDrop').onclick=()=>{WK.rec=null;renderWalk()};
+  $('#wkCopy').onclick=async()=>{try{await navigator.clipboard.writeText(wkDiagText());toast('Diagnose kopiert – jetzt im Chat einfügen',3000)}catch(e){toast('Kopieren geht hier nicht – Text markieren und kopieren',4000)}};
+  $$('[data-wd]').forEach(b=>b.onclick=()=>{if(b.dataset.arm){S.walks=WKL().filter(x=>x.id!==b.dataset.wd);save();renderWalk()}else{b.dataset.arm=1;b.textContent='Löschen?';setTimeout(()=>{if(b.isConnected){delete b.dataset.arm;b.textContent='✕'}},3000)}});
+  wkTick()}
+setInterval(wkTick,1000);
+
 /* ================= Fitness ================= */
 const dayKey=t=>{const d=new Date(t);d.setHours(0,0,0,0);return d.getTime()};
 function weekKey(t){const x=new Date(t);x.setHours(0,0,0,0);x.setDate(x.getDate()-((x.getDay()+6)%7));return x.getTime()}
@@ -1870,7 +2021,7 @@ function renderXp(){const L=liveStats();const xp=L?xpOf({dur:L.ps.length,tss:L.t
 const _saveLS=save;
 save=function(){S.savedAt=Date.now();_saveLS();if(DB.db){try{const snap=JSON.parse(JSON.stringify(S));idbTx('kv','readwrite',t=>t.objectStore('kv').put(snap,'state')).catch(e=>console.warn('Spiegel',e))}catch(e){}}autoBackupCheck()};
 function mergeState(o){if(!o||typeof o!=='object')return 0;let added=0;
-  const lids=new Set(S.log.map(l=>l.id));(o.log||[]).forEach(l=>{if(l&&!lids.has(l.id)&&isFinite(l.date)&&isFinite(l.dur)){S.log.push(l);added++}});
+  const lids=new Set(S.log.map(l=>l.id));(o.walks||[]).forEach(w=>{if(w&&w.id&&isFinite(w.date)&&!WKL().some(x=>x.id===w.id))WKL().push(w)});(o.log||[]).forEach(l=>{if(l&&!lids.has(l.id)&&isFinite(l.date)&&isFinite(l.dur)){S.log.push(l);added++}});
   const cids=new Set(S.custom.map(w=>w.id));(o.custom||[]).forEach(w=>{if(w&&!cids.has(w.id))S.custom.push(w)});
   Object.entries(o.plan||{}).forEach(([k,v])=>{if(v&&!S.plan[k])S.plan[k]=v});
   const fd=new Set(S.ftpHist.map(f=>f.date));(o.ftpHist||[]).forEach(f=>{if(f&&!fd.has(f.date))S.ftpHist.push(f)});S.ftpHist.sort((a,b)=>a.date-b.date);
