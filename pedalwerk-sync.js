@@ -143,7 +143,7 @@
     }
     // Sekundendaten: nur für Einheiten im Logbuch, die hier fehlen
     const names = await listAll(D_STREAMS);
-    const want = new Set(S.log.map(l => sfile(l.id).slice(D_STREAMS.length + 1)));
+    const want = new Set([...S.log, ...(S.walks || [])].map(l => sfile(l.id).slice(D_STREAMS.length + 1)));
     const have = new Set(Object.keys(STREAMS).map(id => sfile(id).slice(D_STREAMS.length + 1)));
     let got = 0;
     for (const n of names) {
@@ -163,11 +163,11 @@
     const names = new Set(remoteNames || await listAll(D_STREAMS));
     for (const id of Object.keys(STREAMS)) {
       const n = sfile(id).slice(D_STREAMS.length + 1);
-      if (!names.has(n) && S.log.some(l => l.id === id)) { await upload(sfile(id), JSON.stringify({ id, st: STREAMS[id] })); names.add(n); }
+      if (!names.has(n) && (S.log.some(l => l.id === id) || (S.walks || []).some(w => w.id === id))) { await upload(sfile(id), JSON.stringify({ id, st: STREAMS[id] })); names.add(n); }
     }
     const t = S.tomb || {};
-    for (const k of Object.keys(t)) if (k.startsWith('log:')) {
-      const n = sfile(k.slice(4)).slice(D_STREAMS.length + 1);
+    for (const k of Object.keys(t)) if (k.startsWith('log:') || k.startsWith('walks:')) {
+      const n = sfile(k.slice(k.indexOf(':') + 1)).slice(D_STREAMS.length + 1);
       if (names.has(n)) { await rpc('files/delete_v2', { path: `${D_STREAMS}/${n}` }).catch(() => { }); names.delete(n); }
     }
   }

@@ -1811,18 +1811,62 @@ function wkInsights(w){
   const wk=weekKey(w.date),W=WKL().filter(x=>weekKey(x.date)===wk);
   o.push(`Diese Woche: ${W.length} Einheit${W.length===1?'':'en'}, ${de(W.reduce((a,x)=>a+x.dist,0)/1000,1)} km, ${Math.round(W.reduce((a,x)=>a+x.dur,0)/60)} min.`);
   return o}
-function wkStart(){const fr0=!!WK.dev&&performance.now()-WK.last<3000;WK.rec={start:Date.now(),wall:0,mov:0,sumV:0,maxV:0,int:0,dd:0,pd:fr0&&WK.dist!=null?WK.dist:null,hasD:false,hs:0,hn:0,hMax:0};WK.lastId=null;renderWalk()}
+function wkStart(){const fr0=!!WK.dev&&performance.now()-WK.last<3000;WK.rec={start:Date.now(),wall:0,mov:0,sumV:0,maxV:0,int:0,dd:0,pd:fr0&&WK.dist!=null?WK.dist:null,hasD:false,hs:0,hn:0,hMax:0,k0:null,kc:0,s:{t:[],v:[],d:[],hr:[],rd:[]}};WK.lastId=null;renderWalk()}
 function wkSave(){
   const R=WK.rec;if(!R)return;const dist=Math.round(R.hasD?R.dd:R.int);
   if(R.mov<30||dist<10){WK.rec=null;renderWalk();return toast('Zu kurz – nicht gespeichert',3000)}
   const e={id:uid(),date:R.start,dur:R.mov,wall:R.wall,dist,avgV:R.sumV/R.mov,maxV:R.maxV,hr:R.hn?Math.round(R.hs/R.hn):null,hrMax:R.hn?R.hMax:null,dev:WK.dev?WK.dev.name||'':'',src:R.hasD?'Band':'Tempo'};
-  if(R.route){e.route=R.route.id;e.rname=R.route.name}WKL().push(e);save();WK.rec=null;WK.lastId=e.id;renderWalk();toast('Laufband-Einheit gespeichert',2500)}
+  if(R.kc>0)e.kcal=Math.round(R.kc);
+  if(R.route){e.route=R.route.id;e.rname=R.route.name}WKL().push(e);
+  if(R.s&&R.s.t.length){const q=R.s;if(!q.rd.some(x=>x!=null))delete q.rd;if(!q.hr.some(x=>x))delete q.hr;putStream(e.id,{start:R.start,walk:1,...q})}
+  save();WK.rec=null;WK.lastId=e.id;renderWalk();toast('Laufband-Einheit gespeichert',2500)}
+// FIT-Export Laufband: Sportart Gehen/Hallengehen bis Ø 6,5 km/h, sonst Laufen/Laufband. Bei „Auf Route laufen“ mit GPS-Spur.
+function buildWalkFit(e,st){
+  const out=[];const u=(v,n)=>{v=Number(v);for(let k=0;k<n;k++)out.push(Math.floor(v/2**(8*k))&255)};
+  const defs={};let localN=0;
+  const msg=(gnum,fields,vals,key)=>{key=key||gnum;
+    if(!defs[key]){defs[key]=localN++;out.push(0x40|defs[key],0,0);u(gnum,2);out.push(fields.length);for(const[num,t]of fields)out.push(num,FT[t][1],FT[t][0])}
+    out.push(defs[key]);fields.forEach(([num,t],i)=>{let v=vals[i];if(v==null||!isFinite(v))v=FT[t][2];else{v=Math.round(v);if(t==='s32'&&v<0)v+=2**32;v=Math.max(0,Math.min(v,t==='s32'||t==='u32z'?2**32-1:FT[t][2]-1))}u(v,FT[t][1])})};
+  const off=631065600,t0=Math.round(st.start/1000)-off,T=st.t,n=T.length,tEnd=t0+(n?T[n-1]:0)+1,tz=-new Date(st.start).getTimezoneOffset()*60;
+  const route=e.route?getRoute(e.route):null,useRoute=!!(route&&st.rd);const SEMI=2**31/180;
+  const walk=(e.avgV||0)<6.5,sport=walk?11:1,sub=walk?27:1;
+  msg(0,[[0,'enum'],[1,'u16'],[2,'u16'],[3,'u32z'],[4,'u32']],[4,255,1,(st.start/1000)%4e9|0,t0]);
+  msg(21,[[253,'u32'],[0,'enum'],[1,'enum']],[t0,0,0]);
+  const rf=useRoute?[[253,'u32'],[0,'s32'],[1,'s32'],[2,'u16'],[3,'u8'],[5,'u32'],[6,'u16']]:[[253,'u32'],[3,'u8'],[5,'u32'],[6,'u16']];
+  let asc=0,lastE=null;
+  for(let i=0;i<n;i++){const hr=st.hr&&st.hr[i],d=st.d[i]*100,sp=st.v[i]/3.6*1000;
+    if(useRoute){const q=posAt(route,st.rd[i]||0);if(lastE!=null&&q[2]>lastE)asc+=q[2]-lastE;lastE=q[2];msg(20,rf,[t0+T[i],q[0]*SEMI,q[1]*SEMI,(q[2]+500)*5,hr,d,sp])}
+    else msg(20,rf,[t0+T[i],hr,d,sp])}
+  msg(21,[[253,'u32'],[0,'enum'],[1,'enum']],[tEnd,0,4]);
+  const el=(e.wall||e.dur)*1000,tm=e.dur*1000,dist=e.dist*100,avg=e.avgV/3.6*1000,mx=e.maxV/3.6*1000;
+  msg(19,[[253,'u32'],[0,'enum'],[1,'enum'],[2,'u32'],[7,'u32'],[8,'u32'],[9,'u32'],[11,'u16'],[13,'u16'],[14,'u16'],[15,'u8'],[16,'u8'],[21,'u16'],[25,'enum'],[39,'enum']],
+      [tEnd,9,1,t0,el,tm,dist,e.kcal,avg,mx,e.hr,e.hrMax,useRoute?asc:null,sport,sub]);
+  msg(18,[[253,'u32'],[0,'enum'],[1,'enum'],[2,'u32'],[5,'enum'],[6,'enum'],[7,'u32'],[8,'u32'],[9,'u32'],[11,'u16'],[14,'u16'],[15,'u16'],[16,'u8'],[17,'u8'],[22,'u16'],[25,'u16'],[26,'u16']],
+      [tEnd,8,1,t0,sport,sub,el,tm,dist,e.kcal,avg,mx,e.hr,e.hrMax,useRoute?asc:null,0,1]);
+  msg(34,[[253,'u32'],[0,'u32'],[1,'u16'],[2,'enum'],[3,'enum'],[4,'enum'],[5,'u32']],[tEnd,tm,1,0,26,1,tEnd+tz]);
+  const hdr=[14,0x10];const pv=2132;hdr.push(pv&255,pv>>8);const ds=out.length;hdr.push(ds&255,(ds>>8)&255,(ds>>16)&255,(ds>>>24)&255);hdr.push(46,70,73,84);
+  const hc=fitCrc(hdr);hdr.push(hc&255,hc>>8);const all=hdr.concat(out);const c=fitCrc(all);all.push(c&255,c>>8);
+  return new Uint8Array(all)}
+function wkFitName(e){const d=new Date(e.date);return`Pedalwerk_Laufband_${isoDate(d)}_${String(d.getHours()).padStart(2,'0')}${String(d.getMinutes()).padStart(2,'0')}${e.rname?'_'+safeName(e.rname):''}.fit`}
+function wkExportFit(e){const st=getStreams()[e.id];if(!st||!st.t)return toast('Für diese Einheit sind keine Sekundendaten gespeichert'),false;download(wkFitName(e),new Blob([buildWalkFit(e,st)]));return true}
+async function wkShareFit(e){const st=getStreams()[e.id];if(!st)return;const f=new File([buildWalkFit(e,st)],wkFitName(e),{type:'application/octet-stream'});
+  try{await navigator.share({files:[f],title:f.name})}catch(err){if(err&&err.name!=='AbortError')toast('Teilen nicht möglich – nutze den Download')}}
+function wkToGarmin(e){
+  if(!wkExportFit(e))return;
+  openGen(`<h3>Zu Garmin Connect hochladen</h3><div class="howto">Die Datei <b>${esc(wkFitName(e))}</b> ist ${window.PW_NATIVE?'im Ordner <b>Dokumente/Pedalwerk/Exporte</b> (wurde im Finder geöffnet)':'in deinen Downloads'}.<br><br>
+   1. Auf der Garmin-Seite oben rechts <b>Daten importieren</b> (bzw. Wolke ⬆).<br>2. Die .fit-Datei hineinziehen → <b>Importieren</b>.<br><br>
+   Die Einheit erscheint als ${(e.avgV||0)<6.5?'Gehen (Halle)':'Laufen (Laufband)'}${e.route?' mit der GPS-Strecke der Route':''}.</div>
+   <div class="row" style="margin-top:14px"><a class="btn pri" href="https://connect.garmin.com/modern/import-data" target="_blank" rel="noopener" style="text-decoration:none">Garmin Connect öffnen ↗</a>${canShareFiles()?'<button class="btn" id="gShare">📤 Teilen (AirDrop …)</button>':''}</div>`);
+  if($('#gShare'))$('#gShare').onclick=()=>wkShareFit(e)}
 function wkTick(){try{
   const now=performance.now(),fr=!!WK.dev&&now-WK.last<3000,v=fr?WK.speed:null,R=WK.rec;
   if(R){R.wall=Math.round((Date.now()-R.start)/1000);
     if(fr&&WK.dist!=null){if(R.pd!=null)R.dd+=WK.dist>=R.pd?WK.dist-R.pd:WK.dist;R.pd=WK.dist;R.hasD=true}
     if(fr&&v!=null&&v>0.05){R.mov++;R.sumV+=v;R.maxV=Math.max(R.maxV,v);R.int+=v/3.6;
-      const h=curHR()||(WK.hr&&now-WK.hrAt<5000?WK.hr:null);if(h){R.hs+=h;R.hn++;R.hMax=Math.max(R.hMax,h)}}}
+      const h=curHR()||(WK.hr&&now-WK.hrAt<5000?WK.hr:null);if(h){R.hs+=h;R.hn++;R.hMax=Math.max(R.hMax,h)}}
+    if(fr&&WK.kcal!=null){if(R.k0!=null&&WK.kcal>=R.k0)R.kc+=WK.kcal-R.k0;R.k0=WK.kcal}
+    {const t=Math.round((Date.now()-R.start)/1000),S2=R.s,h=curHR()||(WK.hr&&now-WK.hrAt<5000?WK.hr:null);
+     if(!S2.t.length||t>S2.t[S2.t.length-1]){S2.t.push(t);S2.v.push(fr&&v!=null?Math.round(v*100)/100:0);S2.d.push(Math.round(R.hasD?R.dd:R.int));S2.hr.push(h||null);S2.rd.push(window.WKP&&WKP.walk?Math.round(WKP.dist*10)/10:null)}}}
   const set=(id,t)=>{const e=document.getElementById(id);if(e&&e.textContent!==t)e.textContent=t};
   if(!document.getElementById('wkV'))return;
   const dm=R?(R.hasD?R.dd:R.int):(fr&&WK.dist!=null?WK.dist:null),tm=R?R.mov:(fr&&WK.elapsed!=null?WK.elapsed:null),h=curHR()||(WK.hr&&now-WK.hrAt<5000?WK.hr:null);
@@ -1845,11 +1889,11 @@ function renderWalk(){
    <div id="wkX" class="mut" style="font-size:13px;margin:6px 0"></div>
    <div class="panel"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><div id="wkRec" class="mut" style="font-size:13.5px">${WK.rec?'':'Zum Aufzeichnen einer Einheit erst verbinden, dann „Start“.'}</div>
      <div class="row">${WK.rec?'<button class="btn pri" id="wkEnd">Beenden &amp; speichern</button><button class="btn ghost" id="wkDrop">Verwerfen</button>':`<button class="btn pri" id="wkGo"${c?'':' disabled'}>▶ Start</button>`}</div></div></div>
-   ${last?`<div class="panel" style="border-color:rgba(255,176,32,.4)"><h3>Einschätzung der letzten Einheit</h3><ul style="margin:0;padding-left:18px;line-height:1.6;font-size:14.5px">${wkInsights(last).map(i=>`<li>${i}</li>`).join('')}</ul></div>`:''}
+   ${last?`<div class="panel" style="border-color:rgba(255,176,32,.4)"><h3>Einschätzung der letzten Einheit</h3><ul style="margin:0;padding-left:18px;line-height:1.6;font-size:14.5px">${wkInsights(last).map(i=>`<li>${i}</li>`).join('')}</ul>${getStreams()[last.id]?'<div class="row" style="margin-top:10px"><button class="btn" id="wkLastGar">Zu Garmin ↗</button></div>':''}</div>`:''}
    <div class="panel"><h3>Auf Route laufen · 3D</h3>${ROUTES.length?`<div class="row" style="gap:8px;flex-wrap:wrap"><select class="f" id="wkRt" style="flex:1;min-width:200px">${ROUTES.map(r=>`<option value="${r.id}"${r.id===S.walkRoute?' selected':''}>${esc(r.name)} · ${de(r.dist/1000,1)} km</option>`).join('')}</select><button class="btn pri" id="wkRtGo">🏔 Los</button></div>
      <div class="mut" style="font-size:13px;margin-top:8px">Deine Figur läuft in der 3D-Welt so schnell, wie das Band läuft. Die Steigung der Route wird nur angezeigt – das Band wird nicht gesteuert. Die Einheit wird dabei aufgezeichnet.</div>`:'<p class="mut" style="margin:0;font-size:13.5px">Noch keine Route. Lade im Bereich „Routen“ eine GPX-Datei – es sind dieselben Routen wie fürs Rad.</p>'}</div>
    <div class="panel"><h3>Deine Laufband-Einheiten</h3>${list.length?`<div class="mut" style="font-size:13px;margin-bottom:6px">Diese Woche: ${W.length} Einheit${W.length===1?'':'en'} · ${de(W.reduce((a,x)=>a+x.dist,0)/1000,1)} km · ${Math.round(W.reduce((a,x)=>a+x.dur,0)/60)} min · insgesamt ${list.length} Einheiten, ${de(list.reduce((a,x)=>a+x.dist,0)/1000,1)} km</div>
-     <table><tr><th>Datum</th><th>Zeit</th><th>km</th><th>Ø km/h</th><th>max</th><th>Puls</th><th></th></tr>${list.slice(0,20).map(x=>`<tr><td>${new Date(x.date).toLocaleDateString('de-DE',{weekday:'short',day:'2-digit',month:'2-digit'})}${x.rname?`<div class="mut" style="font-size:11.5px">${esc(x.rname)}</div>`:''}</td><td>${wkTime(x.dur)}</td><td>${de(x.dist/1000,2)}</td><td>${de(x.avgV,1)}</td><td>${de(x.maxV,1)}</td><td>${x.hr||'–'}</td><td><button class="btn sm ghost" data-wd="${x.id}">✕</button></td></tr>`).join('')}</table>`:'<p class="mut" style="margin:0">Noch keine Einheit gespeichert.</p>'}</div>
+     <table><tr><th>Datum</th><th>Zeit</th><th>km</th><th>Ø km/h</th><th>max</th><th>Puls</th><th></th></tr>${list.slice(0,20).map(x=>`<tr><td>${new Date(x.date).toLocaleDateString('de-DE',{weekday:'short',day:'2-digit',month:'2-digit'})}${x.rname?`<div class="mut" style="font-size:11.5px">${esc(x.rname)}</div>`:''}</td><td>${wkTime(x.dur)}</td><td>${de(x.dist/1000,2)}</td><td>${de(x.avgV,1)}</td><td>${de(x.maxV,1)}</td><td>${x.hr||'–'}</td><td style="white-space:nowrap">${getStreams()[x.id]?`<button class="btn sm" data-wfit="${x.id}" title=".fit herunterladen">.fit</button> <button class="btn sm" data-wgar="${x.id}" title="Zu Garmin Connect">Garmin ↗</button> `:''}<button class="btn sm ghost" data-wd="${x.id}">✕</button></td></tr>`).join('')}</table>`:'<p class="mut" style="margin:0">Noch keine Einheit gespeichert.</p>'}</div>
    <details class="panel" id="wkDet"${open?' open':''}><summary><b>Diagnose</b> <span class="mut" style="font-size:13px">– welches Protokoll spricht das Band?</span></summary>
      <p style="font-size:14px;margin:8px 0"><b id="wkVerd">${esc(wkVerdict())}</b></p>
      <pre id="wkRaw" style="white-space:pre-wrap;font-size:12px;max-height:280px;overflow:auto;background:var(--panel2);padding:10px;border-radius:10px;margin:0">${esc(wkDiagText())}</pre>
@@ -1860,7 +1904,10 @@ function renderWalk(){
   if($('#wkGo'))$('#wkGo').onclick=wkStart;if($('#wkEnd'))$('#wkEnd').onclick=wkSave;
   if($('#wkDrop'))$('#wkDrop').onclick=()=>{WK.rec=null;renderWalk()};
   $('#wkCopy').onclick=async()=>{try{await navigator.clipboard.writeText(wkDiagText());toast('Diagnose kopiert – jetzt im Chat einfügen',3000)}catch(e){toast('Kopieren geht hier nicht – Text markieren und kopieren',4000)}};
-  $$('[data-wd]').forEach(b=>b.onclick=()=>{if(b.dataset.arm){S.walks=WKL().filter(x=>x.id!==b.dataset.wd);save();renderWalk()}else{b.dataset.arm=1;b.textContent='Löschen?';setTimeout(()=>{if(b.isConnected){delete b.dataset.arm;b.textContent='✕'}},3000)}});
+  $$('[data-wfit]').forEach(b=>b.onclick=()=>{const w=WKL().find(x=>x.id===b.dataset.wfit);if(w)wkExportFit(w)});
+  $$('[data-wgar]').forEach(b=>b.onclick=()=>{const w=WKL().find(x=>x.id===b.dataset.wgar);if(w)wkToGarmin(w)});
+  if($('#wkLastGar'))$('#wkLastGar').onclick=()=>{const w=WKL().find(x=>x.id===WK.lastId);if(w)wkToGarmin(w)};
+  $$('[data-wd]').forEach(b=>b.onclick=()=>{if(b.dataset.arm){S.walks=WKL().filter(x=>x.id!==b.dataset.wd);dropStream(b.dataset.wd);save();renderWalk()}else{b.dataset.arm=1;b.textContent='Löschen?';setTimeout(()=>{if(b.isConnected){delete b.dataset.arm;b.textContent='✕'}},3000)}});
   wkTick()}
 
 /* ===== Auf Route laufen (3D-Welt) ===== */
