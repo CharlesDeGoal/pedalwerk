@@ -1695,7 +1695,7 @@ function peerWire(rerender){
 // (Geschwindigkeit ist die Ausnahme: sie fehlt, wenn Bit 0 gesetzt ist). Geschwindigkeit in 1/100 km/h, Strecke in m (3 Byte),
 // Steigung in 1/10 %. Die Größe der Pace-Felder (Bit 5/6) ist in den geprüften Quellen widersprüchlich – deshalb wird die
 // Paketlänge geprüft und beide Varianten werden ausprobiert.
-const WK={dev:null,svcs:[],raw:[],info:[],errs:[],subs:[],all:true,count:0,t0:0,last:0,speed:null,dist:null,incl:null,kcal:null,power:null,hr:null,hrAt:0,elapsed:null,p:null,fmt:'',pk:'',rec:null,lastId:null};
+const WK={dev:null,svcs:[],raw:[],info:[],errs:[],subs:[],all:true,count:0,t0:0,last:0,speed:null,dist:null,incl:null,kcal:null,power:null,hr:null,hrAt:0,elapsed:null,p:null,fmt:'',pk:'',rec:null,lastId:null,fs:null,fsBuf:[],fsPk:'',fsN:0,st:''};
 const WKL=()=>S.walks||(S.walks=[]);
 const WK_OPT=['1800','180a','180f','180d','1826','1814','fe00','fff0','ffe0','ffd0','ffc0','ffb0','fee0'].map(x=>`0000${x}-0000-1000-8000-00805f9b34fb`);
 const wkHex=dv=>[...new Uint8Array(dv.buffer,dv.byteOffset,dv.byteLength)].map(b=>b.toString(16).padStart(2,'0')).join(' ');
@@ -1728,18 +1728,41 @@ function wkParseTm(dv){
   else r.layout=`unklar (erwartet ${A?A.p:'?'} oder ${B?B.p:'?'} Byte, empfangen ${L})`;
   if(pick)Object.assign(r,pick.v);
   return r}
+// FitShow-Herstellerprotokoll (Merkmal fff1, z. B. Riksion/FITSHOW-Walking-Pads): Rahmen 02 … Prüfsumme 03,
+// Prüfsumme = XOR aller Bytes zwischen 02 und Prüfsumme. Statusmeldung 51: Zustand, Tempo (0,1 km/h), Steigung,
+// Zeit (s, 2 Byte LE), Strecke (m, 2 Byte LE), Energie (vermutlich 0,1 kcal, 2 Byte LE), Rest bisher immer 0.
+// Zustand laut Mitschnitt 15.12.2026: 0 = steht, 3 = läuft, 4 = bremst ab (Bedeutung der übrigen Werte geschätzt).
+const WK_FS_ST={0:'steht',1:'beendet',2:'Countdown',3:'läuft',4:'bremst ab',5:'Fehler',6:'Sicherheitsschlüssel fehlt'};
+function wkFsFeed(dv){
+  const b=WK.fsBuf.concat([...new Uint8Array(dv.buffer,dv.byteOffset,dv.byteLength)]);let got=false;
+  for(;;){const s=b.indexOf(2);if(s<0){b.length=0;break}if(s)b.splice(0,s);
+    let end=-1;for(let e=3;e<b.length;e++){if(b[e]!==3)continue;let x=0;for(let i=1;i<e-1;i++)x^=b[i];if(x===b[e-1]){end=e;break}}
+    if(end<0){if(b.length>64)b.shift();else break;continue}
+    const f=b.splice(0,end+1);WK.fsPk=f.map(v=>v.toString(16).padStart(2,'0')).join(' ');wkFsFrame(f.slice(1,-2));got=true}
+  WK.fsBuf=b;return got}
+function wkFsFrame(p){
+  if(p[0]!==0x51||p.length<2)return;
+  const u16=i=>p[i]|p[i+1]<<8,r={st:p[1],stTxt:WK_FS_ST[p[1]]||('Zustand '+p[1])};
+  if(p.length>=10){r.speed=p[2]/10;r.incl=(p[3]<<24>>24);r.elapsed=u16(4);r.dist=u16(6);r.kcal=u16(8)/10}
+  else r.speed=0;
+  WK.fs=r;WK.fsN++;WK.speed=r.speed;if(r.dist!=null)WK.dist=r.dist;if(r.incl!=null)WK.incl=r.incl;
+  if(r.kcal!=null)WK.kcal=r.kcal;if(r.elapsed!=null)WK.elapsed=r.elapsed;WK.last=performance.now()}
+const WK_FTMS_ST={1:'Leerlauf',2:'Aufwärmen',11:'Abkühlen',13:'manueller Modus',14:'vor dem Training',15:'nach dem Training'};
 function wkData(cu,dv){
   WK.count++;const now=performance.now();
   if(cu==='2acd'){const r=wkParseTm(dv);WK.pk=wkHex(dv);if(!r)return;WK.p=r;WK.fmt=r.layout;
     if(r.speed!=null)WK.speed=r.speed;if(r.dist!=null)WK.dist=r.dist;if(r.incl!=null)WK.incl=r.incl;if(r.kcal!=null)WK.kcal=r.kcal;
     if(r.power!=null)WK.power=r.power;if(r.elapsed!=null)WK.elapsed=r.elapsed;if(r.hr){WK.hr=r.hr;WK.hrAt=now}WK.last=now;return}
   if(cu==='2a37'){const f=dv.getUint8(0);WK.hr=f&1?dv.getUint16(1,true):dv.getUint8(1);WK.hrAt=now;return}
+  if(cu==='fff1'&&wkFsFeed(dv))return;
+  if(cu==='2ad3'&&dv.byteLength>=2){const v=dv.getUint8(1);WK.st='Trainingsstatus: '+(WK_FTMS_ST[v]||v)}
+  if(cu==='2ada'&&dv.byteLength>=1){const c=dv.getUint8(0);WK.st=c===4?'Band gestartet':c===2?(dv.byteLength>1&&dv.getUint8(1)===2?'Band pausiert':'Band gestoppt'):WK.st}
   WK.raw.push({t:Math.round((now-WK.t0)/100)/10,u:cu,h:wkHex(dv)});if(WK.raw.length>120)WK.raw.shift()}
 const wkRead=c=>Promise.race([c.readValue(),wait(3000).then(()=>{throw new Error('Zeitüberschreitung')})]);
 async function wkSetup(dev){
   const srv=await btStep('Verbinden',dev.gatt.connect());
   let svcs=[];try{svcs=await srv.getPrimaryServices()}catch(e){console.warn('Laufband Dienste',e)}
-  WK.svcs=[];WK.info=[];WK.errs=[];WK.subs=[];WK.count=0;WK.t0=performance.now();WK.last=0;WK.p=null;WK.fmt='';WK.pk='';WK.raw=[];
+  WK.svcs=[];WK.info=[];WK.errs=[];WK.subs=[];WK.count=0;WK.t0=performance.now();WK.last=0;WK.p=null;WK.fmt='';WK.pk='';WK.raw=[];WK.fs=null;WK.fsBuf=[];WK.fsPk='';WK.fsN=0;WK.st='';
   WK.speed=WK.dist=WK.incl=WK.kcal=WK.power=WK.hr=WK.elapsed=null;
   for(const s of svcs){const o={uuid:wkShort(s.uuid),chars:[]};
     try{for(const c of await s.getCharacteristics())o.chars.push({uuid:wkShort(c.uuid),props:Object.keys(c.properties||{}).filter(k=>c.properties[k]),ch:c})}catch(e){o.err=String(e&&e.message||e)}
@@ -1750,7 +1773,7 @@ async function wkSetup(dev){
     if(s.uuid==='1826')for(const c of s.chars)if(c.uuid==='2acc'){try{WK.info.push('FTMS-Funktionen (2acc): '+wkHex(await wkRead(c.ch)))}catch(e){}}}
   for(const s of WK.svcs){if(s.uuid==='1801')continue;
     for(const c of s.chars){if(!(c.props.includes('notify')||c.props.includes('indicate')))continue;
-      if(c.uuid==='2acd'||c.uuid==='2a37'||WK.all){try{onceListen(c.ch,e=>wkData(c.uuid,e.target.value));await c.ch.startNotifications();WK.subs.push(c.uuid)}catch(e){WK.errs.push(c.uuid+': '+(e&&e.message||e))}}}}
+      if(['2acd','2a37','fff1','2ada','2ad3'].includes(c.uuid)||WK.all){try{onceListen(c.ch,e=>wkData(c.uuid,e.target.value));await c.ch.startNotifications();WK.subs.push(c.uuid)}catch(e){WK.errs.push(c.uuid+': '+(e&&e.message||e))}}}}
   renderWalk()}
 async function wkConnect(){
   if(!navigator.bluetooth)return btHelp();
@@ -1762,6 +1785,7 @@ async function wkConnect(){
   }catch(e){if(e&&e.name==='NotFoundError')return toast('Abgebrochen');btHelp(e)}}
 function wkVerdict(){
   if(!WK.svcs.length)return'–';
+  if(WK.fs)return`FitShow-Protokoll (fff1) – Messwerte kommen an: ${WK.fs.stTxt}`+(WK.st?` · ${WK.st}`:'');
   const f=WK.svcs.find(s=>s.uuid==='1826');
   if(f){if(!f.chars.some(c=>c.uuid==='2acd'))return'FTMS-Dienst ohne Laufband-Daten (Merkmal 2ACD fehlt)';
     return WK.p?`FTMS (Standard) – Messwerte kommen an, Format: ${WK.fmt}`:'FTMS (Standard) – bisher keine Messwerte (Band einschalten und loslaufen lassen; manche Modelle senden erst nach einer Hersteller-Freischaltung)'}
@@ -1770,6 +1794,8 @@ function wkDiagText(){
   const L=[`Gerät: ${WK.dev?WK.dev.name||'?':'nicht verbunden'}`,`Erkannt: ${wkVerdict()}`,`Meldungen empfangen: ${WK.count} (abonniert: ${WK.subs.join(', ')||'–'})`];
   WK.info.forEach(i=>L.push(i));
   L.push('','Dienste:');WK.svcs.forEach(s=>{L.push(' '+s.uuid+(s.err?'  Fehler: '+s.err:''));s.chars.forEach(c=>L.push('   '+c.uuid+'  '+c.props.join(',')))});
+  if(WK.fsPk){const r=WK.fs||{};L.push('',`Letztes FitShow-Paket (fff1, ${WK.fsN} gültige): `+WK.fsPk,
+    r.speed!=null?`  = ${r.stTxt}, ${de(r.speed,1)} km/h`+(r.elapsed!=null?`, ${wkTime(r.elapsed)}, ${r.dist} m, ${de(r.kcal,1)} kcal, Steigung ${r.incl}`:''):'')}
   if(WK.pk)L.push('','Letztes Laufband-Paket (2acd): '+WK.pk);
   if(WK.errs.length)L.push('','Fehler: '+WK.errs.join(' | '));
   if(WK.raw.length)L.push('','Weitere Meldungen (Zeit s, Merkmal, Bytes):',...WK.raw.slice(-40).map(x=>`${x.t}  ${x.u}  ${x.h}`));
