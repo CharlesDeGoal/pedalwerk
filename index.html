@@ -1582,6 +1582,7 @@ function openReport(id){
      <div class="mut" style="font-size:12px;margin-top:6px">Alle Blöcke ab 85 % FTP und 20 s. Δ grün = innerhalb ±3 %.</div>`:'<p class="mut" style="margin:0">Keine Blöcke über 85 % FTP – eine reine Grundlagen-Einheit.</p>'}</div>`:''}
    ${rows.length?`<div class="panel"><h3>Leistungskurve</h3><div class="legend"><span><i style="background:#e0602f"></i>Diese Fahrt</span><span><i style="background:#2f7de1"></i>Bestwert aus allen anderen Fahrten</span></div><div class="chart" id="rpCurve"></div>
      <table style="margin-top:8px"><tr><th>Dauer</th><th>Diese Fahrt</th>${wt?'<th>W/kg</th>':''}<th>Bestwert</th><th>% vom Best</th></tr>${rows.map(r=>`<tr><td>${r.lab}</td><td><b>${r.cur} W</b>${prs.includes(r)?' 🏆':''}</td>${wt?`<td>${de(r.cur/wt,2)}</td>`:''}<td>${r.best?r.best+' W':'–'}</td><td>${r.best?Math.round(r.cur/r.best*100)+' %':'–'}</td></tr>`).join('')}</table></div>`:''}
+   ${peerPanel(id,ps,all,measIds,meas)}
    ${route?`<div class="panel"><h3>Route: ${esc(route.name)}</h3><div class="kv" style="max-width:360px"><span class="mut">gefahren</span><b>${de((st.rd&&st.rd[n-1]||0)/1000)} von ${de(route.dist/1000)} km</b><span class="mut">Höhenmeter gesamt</span><b>${route.up} Hm</b></div><div style="margin-top:8px">${mapSVG(route)}</div></div>`:''}
   </div>`,true);
   const tipP=j=>{const s=j*b;return`<b>${fmt(s)}</b><br>${meas?'Gefahren':'Soll'}: ${pB[j]!=null?Math.round(pB[j]):'–'} W${tB?`<br>Ziel: ${Math.round(tB[j])} W`:''}${hB&&hB[j]?`<br>Puls: ${Math.round(hB[j])}`:''}${cB&&cB[j]?`<br>Kadenz: ${Math.round(cB[j])}`:''}`};
@@ -1590,8 +1591,65 @@ function openReport(id){
     if(hB)tsChart($('#rpH'),{n,b,lines:[{v:hB,c:'#e0602f',w:2}],h:130,unit:'bpm',band:[0,0],tip:tipP});
     if(cB)tsChart($('#rpC'),{n,b,lines:[{v:cB,c:'#2f7de1',w:1.6}],h:110,unit:'rpm',band:[0,0],tip:tipP});
     if(rows.length)curveChart($('#rpCurve'),rows)});
+  peerWire(()=>openReport(id));
   $('#rpFit').onclick=()=>exportFit(e);$('#rpGar').onclick=()=>toGarmin(e);$('#rpPrint').onclick=()=>window.print();
 }
+
+/* ================= Vergleich mit ähnlichen Fahrern ================= */
+// Referenzdaten (Stand Dez 2026, im Chat recherchiert):
+// ZWIFT: GCN × Zwift, Leistungsdaten von Zwift-Nutzern der letzten 12 Monate (zwiftinsider.com/gcn-power-data-video)
+//   je Alter: [unterste 10 %, Durchschnitt, oberste 10 %] in W/kg. Achtung: nicht jede Fahrt war ein Maximaltest -> echte Bestwerte eher etwas höher.
+// COGGAN: FTP-Stufen nach Allen & Coggan (Training and Racing with a Power Meter, 2010), wie in Garmin-Handbüchern.
+const PEER_AGES=['20-29','30-39','40-49','50-59','60-69','70-79'];
+const PEER_ZWIFT={
+ m:{5:[[4.16,8.75,14.06],[3.94,8.21,13.00],[3.91,7.96,12.42],[3.74,7.36,11.32],[3.44,6.56,9.99],[2.85,5.52,8.41]],
+    60:[[2.88,4.75,6.82],[2.74,4.52,6.47],[2.68,4.37,6.21],[2.54,4.05,5.70],[2.34,3.67,5.09],[1.97,3.18,4.44]],
+    300:[[2.27,3.63,5.10],[2.15,3.41,4.73],[2.10,3.28,4.51],[1.99,3.05,4.16],[1.82,2.78,3.76],[1.54,2.43,3.34]],
+    1200:[[1.95,3.09,4.32],[1.86,2.93,4.05],[1.83,2.84,3.89],[1.73,2.67,3.63],[1.61,2.45,3.32],[1.36,2.16,2.97]]},
+ w:{5:[[3.41,6.53,10.42],[3.12,6.01,9.49],[3.09,6.00,9.30],[2.95,5.60,8.50],[2.73,5.12,7.57],[2.37,4.36,6.47]],
+    60:[[2.42,3.86,5.45],[2.24,3.63,5.13],[2.20,3.58,5.02],[2.08,3.36,4.71],[1.92,3.09,4.29],[1.67,2.71,3.84]],
+    300:[[1.95,3.07,4.28],[1.81,2.88,4.02],[1.77,2.82,3.89],[1.69,2.65,3.65],[1.56,2.45,3.36],[1.36,2.15,2.89]],
+    1200:[[1.69,2.65,3.70],[1.57,2.51,3.50],[1.55,2.47,3.42],[1.48,2.34,3.22],[1.38,2.18,3.00],[1.19,1.92,2.69]]}};
+const PEER_COGGAN={m:[[2.23,'Untrainiert'],[2.79,'Ordentlich'],[3.93,'Gut'],[5.05,'Exzellent'],[99,'Überragend']],
+                   w:[[1.90,'Untrainiert'],[2.36,'Ordentlich'],[3.33,'Gut'],[4.30,'Exzellent'],[99,'Überragend']]};
+const PEER_DUR=[[5,'5 s','Sprint'],[60,'1 min','anaerobe Kapazität'],[300,'5 min','VO2max'],[1200,'20 min','Schwelle']];
+function peerAgeIdx(){const a=S.birthYear?new Date().getFullYear()-S.birthYear:null;if(!a)return null;return Math.max(0,Math.min(5,Math.floor(a/10)-2))}
+// Perzentil-Schätzung: Log-Normalverteilung durch die 10-%- und 90-%-Werte (eigene Näherung, keine Angabe der Quelle)
+function peerPct(x,[lo,,hi]){if(!(x>0))return null;const mu=(Math.log(lo)+Math.log(hi))/2,sd=(Math.log(hi)-Math.log(lo))/(2*1.2816),z=(Math.log(x)-mu)/sd;
+  const t=1/(1+.2316419*Math.abs(z)),p=1-.3989423*Math.exp(-z*z/2)*t*(.3193815+t*(-.3565638+t*(1.781478+t*(-1.821256+t*1.330274))));
+  return Math.max(1,Math.min(99,Math.round((z>=0?p:1-p)*100)))}
+const peerWord=p=>p>=90?'Spitzengruppe':p>=75?'deutlich überdurchschnittlich':p>=55?'leicht überdurchschnittlich':p>=45?'Durchschnitt':p>=25?'leicht unterdurchschnittlich':'unteres Viertel';
+function peerPanel(id,ps,all,measIds,meas){
+  const wt=S.weight,sex=S.sex||null,ai=peerAgeIdx();
+  const setup=`<div class="row" style="gap:8px;flex-wrap:wrap;margin-top:6px"><label class="lb" style="margin:0">Geburtsjahr</label><input class="f" id="pgBy" type="number" min="1930" max="2015" style="width:110px" value="${S.birthYear||''}">
+    <select class="f" id="pgSex" style="width:auto"><option value="m"${sex!=='w'?' selected':''}>Mann</option><option value="w"${sex==='w'?' selected':''}>Frau</option></select><button class="btn sm pri" id="pgSave">Übernehmen</button></div>`;
+  if(!wt||ai==null||!sex)return`<div class="panel" id="peerBox"><h3>Vergleich mit ähnlichen Fahrern</h3><p class="mut" style="margin:0">Für den Vergleich brauche ich dein Geburtsjahr und Geschlecht${wt?'':' (und dein Gewicht unter „FTP &amp; Gewicht“)'}.</p>${setup}</div>`;
+  const Z=PEER_ZWIFT[sex],ag=PEER_AGES[ai];
+  // Allzeit-Bestwerte (alle echten Fahrten inkl. dieser) und Werte dieser Fahrt
+  const allIds=new Set([...measIds,...(meas?[id]:[])]);
+  const rows=PEER_DUR.map(([d,lab,what])=>{let best=0;for(const k in all)if(allIds.has(k))best=Math.max(best,bestAvg(all[k].p.map(v=>v||0),d));
+    const cur=meas?bestAvg(ps,d):0,ref=Z[d][ai],bw=best/wt,cw=cur/wt;return{d,lab,what,best,cur,bw,cw,ref,pB:best?peerPct(bw,ref):null,pC:cur?peerPct(cw,ref):null}});
+  const ftpW=S.ftp/wt,cg=PEER_COGGAN[sex].find(c=>ftpW<c[0])[1];
+  const ftpP=peerPct(ftpW/.95,Z[1200][ai]);
+  const prof=rows.filter(r=>r.pB!=null);
+  const ins=[];
+  ins.push(`Deine FTP ${S.ftp} W = <b>${de(ftpW,2)} W/kg</b>: nach Allen/Coggan „${cg}“; unter Zwift-${sex==='w'?'Fahrerinnen':'Fahrern'} ${ag} etwa <b>${ftpP}. Perzentil</b> (${peerWord(ftpP)}).`);
+  if(prof.length>=3){const s=[...prof].sort((a,b)=>b.pB-a.pB),hi=s[0],lo=s[s.length-1];
+    if(hi.pB-lo.pB>=15)ins.push(`Relative Stärke: <b>${hi.lab}</b> (${hi.what}, ~${hi.pB}. Perzentil). Größtes Potenzial: <b>${lo.lab}</b> (${lo.what}, ~${lo.pB}. Perzentil).`);
+    else ins.push(`Dein Profil ist ausgeglichen – alle Dauern liegen ähnlich (${lo.pB}.–${hi.pB}. Perzentil).`)}
+  const top=rows.filter(r=>r.pC!=null&&r.best&&r.cur>=r.best*.97);
+  if(meas&&top.length)ins.push(`Heute nah an deiner Bestform: ${top.map(r=>`${r.lab} ${de(r.cw,2)} W/kg (~${r.pC}. Perz.)`).join(' · ')}.`);
+  else if(meas)ins.push('Heute keine Maximalwerte gefahren – die Perzentile unten beruhen auf deinen bisherigen Bestwerten.');
+  else ins.push('Ohne Trainer gefahren – nur deine gespeicherten Bestwerte fließen ein.');
+  const tr=r=>`<tr><td>${r.lab} <span class="mut" style="font-size:11.5px">${r.what}</span></td><td>${r.best?`<b>${de(r.bw,2)}</b>`:'–'}</td><td>${r.pB!=null?r.pB+'.':'–'}</td><td class="mut">${de(r.ref[0],2)} / ${de(r.ref[1],2)} / ${de(r.ref[2],2)}</td>${meas?`<td>${r.cur?de(r.cw,2):'–'}</td>`:''}</tr>`;
+  return`<div class="panel" id="peerBox"><h3>Vergleich mit ähnlichen Fahrern</h3><div class="mut" style="font-size:12.5px;margin:-2px 0 8px">${sex==='w'?'Frauen':'Männer'} ${ag} · ${de(wt,1)} kg · <a href="#" id="pgEdit">ändern</a></div>
+   <ul style="margin:0 0 10px;padding-left:18px;line-height:1.6;font-size:14.5px">${ins.map(i=>`<li>${i}</li>`).join('')}</ul>
+   <table><tr><th>Dauer</th><th>Bestwert W/kg</th><th>Perzentil</th><th>Vergleich 10 % / Ø / 90 %</th>${meas?'<th>Heute</th>':''}</tr>${rows.map(tr).join('')}</table>
+   <div id="pgSet" style="display:none">${setup}</div>
+   <div class="mut" style="font-size:11.5px;margin-top:8px;line-height:1.45">Quellen: Zwift-Nutzerdaten der letzten 12 Monate (GCN × Zwift, via Zwift Insider) – nicht jede Fahrt war ein Maximaltest, echte Bestwerte der Gruppe liegen eher etwas höher. FTP-Stufen nach Allen &amp; Coggan (2010). Perzentile sind eine Schätzung aus den 10-/90-%-Werten; FTP-Vergleich über FTP ÷ 0,95 ≈ 20-min-Leistung. Studien zeigen: Die 95-%-Regel weicht im Mittel um rund 12 W vom Laktat-Steady-State ab (Lillo-Beviá u. a. 2022), und die Schwellenleistung sinkt bei trainierten Männern im Querschnitt um etwa 0,044 W/kg pro Jahr (Brown u. a. 2007).</div></div>`}
+function peerWire(rerender){
+  const sv=$('#pgSave');if(sv)sv.onclick=()=>{const y=+$('#pgBy').value,cy=new Date().getFullYear();if(!(y>=1930&&y<=cy-14))return toast('Bitte gültiges Geburtsjahr eingeben');S.birthYear=y;S.sex=$('#pgSex').value;save();rerender()};
+  const ed=$('#pgEdit');if(ed)ed.onclick=ev=>{ev.preventDefault();const s=$('#pgSet');s.style.display=s.style.display==='none'?'':'none'}}
 
 /* ================= Fitness ================= */
 const dayKey=t=>{const d=new Date(t);d.setHours(0,0,0,0);return d.getTime()};
