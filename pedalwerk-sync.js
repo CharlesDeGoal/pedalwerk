@@ -81,10 +81,10 @@
   }
 
   /* ---------- Gelöschtes merken, damit es nicht von anderen Geräten zurückkommt ---------- */
-  const idsNow = () => ({ log: new Set(S.log.map(x => x.id)), custom: new Set(S.custom.map(x => x.id)), routes: new Set(ROUTES.map(x => x.id)) });
+  const idsNow = () => ({ log: new Set(S.log.map(x => x.id)), custom: new Set(S.custom.map(x => x.id)), routes: new Set(ROUTES.map(x => x.id)), walks: new Set((S.walks || []).map(x => x.id)) });
   function trackDeletes() {
     const now = idsNow(); S.tomb = S.tomb || {};
-    if (prevIds) for (const k of ['log', 'custom', 'routes']) {
+    if (prevIds) for (const k of ['log', 'custom', 'routes', 'walks']) {
       prevIds[k].forEach(id => { if (!now[k].has(id)) S.tomb[k + ':' + id] = Date.now(); });
       now[k].forEach(id => { delete S.tomb[k + ':' + id]; });
     }
@@ -94,14 +94,14 @@
   function applyTombs() {
     const t = S.tomb || {}; let n = 0;
     const f = (arr, k) => arr.filter(x => { const gone = t[k + ':' + x.id]; if (gone) n++; return !gone; });
-    S.log = f(S.log, 'log'); S.custom = f(S.custom, 'custom'); ROUTES = f(ROUTES, 'routes');
+    S.log = f(S.log, 'log'); S.custom = f(S.custom, 'custom'); ROUTES = f(ROUTES, 'routes'); S.walks = f(S.walks || [], 'walks');
     return n;
   }
 
   /* ---------- Zusammenführen ---------- */
   function mergeRemote(o) {
     let changed = 0;
-    const before = JSON.stringify([S.log.length, S.custom.length, S.ftp, S.weight, Object.keys(S.plan).length, ROUTES.length]);
+    const before = JSON.stringify([S.log.length, S.custom.length, S.ftp, S.weight, Object.keys(S.plan).length, ROUTES.length, (S.walks || []).length]);
     const newer = (o.savedAt || 0) > (S.savedAt || 0);
     const mine = Object.fromEntries(SETK.map(k => [k, S[k]]));
     changed += mergeState(o);
@@ -117,7 +117,7 @@
     }
     if (Array.isArray(o.routes)) { const ids = new Set(ROUTES.map(r => r.id)); o.routes.forEach(r => { if (r && r.id && !ids.has(r.id)) ROUTES.push(r); }); }
     applyTombs();
-    const after = JSON.stringify([S.log.length, S.custom.length, S.ftp, S.weight, Object.keys(S.plan).length, ROUTES.length]);
+    const after = JSON.stringify([S.log.length, S.custom.length, S.ftp, S.weight, Object.keys(S.plan).length, ROUTES.length, (S.walks || []).length]);
     return changed || before !== after || newer;
   }
   const SETK = ['ftp', 'weight', 'goal', 'vgear', 'gear', 'gen', 'clickMap', 'zone', 'month', 'voice', 'speedSrc', 'road', 'cDur', 'dem3d'];
@@ -152,7 +152,7 @@
       try { const o = JSON.parse(d.text); if (o && o.id && o.st) { pulling = true; try { putStream(o.id, o.st); } finally { pulling = false; } got++; } } catch (e) { }
     }
     if (changed) { pulling = true; try { save(); saveRoutes(); } finally { pulling = false; } trackDeletes(); }
-    if (changed || got) { try { const fi = document.getElementById('ftpIn'); if (fi) fi.value = S.ftp; renderAll(); } catch (e) { } }
+    if (changed || got) { try { const fi = document.getElementById('ftpIn'); if (fi) fi.value = S.ftp; renderAll(); const vw = document.getElementById('v-walk'); if (vw && vw.classList.contains('on') && typeof renderWalk === 'function') renderWalk(); } catch (e) { } }
     return { changed, got, remoteNames: names };
   }
   async function push(remoteNames) {
@@ -212,7 +212,7 @@
     if (!APP_KEY) { el.innerHTML = '<h3>Dropbox-Abgleich</h3><p class="mut" style="font-size:13.5px;margin:0">Noch nicht eingerichtet (App key fehlt).</p>'; return; }
     if (!connected()) {
       el.innerHTML = `<h3>Dropbox-Abgleich</h3>
-        <p class="mut" style="font-size:13.5px;margin-top:0">Verbinde Pedalwerk mit deiner Dropbox – dann sind Logbuch, Workouts, Routen und Sekundendaten auf Mac und iPad automatisch gleich.</p>
+        <p class="mut" style="font-size:13.5px;margin-top:0">Verbinde Pedalwerk mit deiner Dropbox – dann sind Logbuch, Workouts, Routen, Laufband-Einheiten und Sekundendaten auf Mac und iPad automatisch gleich.</p>
         <div class="row"><button class="btn pri" id="dbxGo">🔗 Mit Dropbox verbinden</button></div>
         <div id="dbxStep2" style="display:none;margin-top:12px">
           <div class="mut" style="font-size:13.5px">Dropbox öffnet sich. Melde dich an, tippe auf <b>Zulassen</b> und kopiere den angezeigten Code hierher:</div>
