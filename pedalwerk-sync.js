@@ -101,7 +101,7 @@
   /* ---------- Zusammenführen ---------- */
   function mergeRemote(o) {
     let changed = 0;
-    const before = JSON.stringify([S.log.length, S.custom.length, S.ftp, S.weight, Object.keys(S.plan).length, ROUTES.length, (S.walks || []).length, S.wkPlans || [], setSig()]);
+    const before = JSON.stringify([S.log.length, S.custom.length, S.ftp, S.weight, Object.keys(S.plan).length, ROUTES.length, (S.walks || []).length, S.wkPlans || [], (S.garRun || {}).at || 0, setSig()]);
     const newer = (o.savedAt || 0) > (S.savedAt || 0);
     walkMax0 = S.wkMax;
     const mine = Object.fromEntries(SETK.map(k => [k, S[k]]));
@@ -109,6 +109,7 @@
     // Einstellungen (FTP, Gewicht …): es gewinnt die zuletzt wirklich geänderte, nicht die zuletzt gespeicherte
     if ((o.setAt || 0) > (S.setAt || 0)) { SETK.forEach(k => { if (o[k] != null) S[k] = o[k]; }); S.setAt = o.setAt; }
     else SETK.forEach(k => { if (mine[k] === undefined) delete S[k]; else S[k] = mine[k]; });
+    if (o.garRun && (o.garRun.at || 0) > ((S.garRun || {}).at || 0)) S.garRun = o.garRun;   // Garmin-Werte kommen vom Mac, der neuere Stand gilt
     if (C.v !== 2) firstWalkMerge(o);
     lastSig = setSig();
     { const ids = new Set((S.wkPlans || []).map(w => w.id)); S.wkPlans = (S.wkPlans || []).concat((o.wkPlans || []).filter(w => w && w.id && !ids.has(w.id))); }
@@ -122,10 +123,10 @@
     }
     if (Array.isArray(o.routes)) { const ids = new Set(ROUTES.map(r => r.id)); o.routes.forEach(r => { if (r && r.id && !ids.has(r.id)) ROUTES.push(r); }); }
     applyTombs();
-    const after = JSON.stringify([S.log.length, S.custom.length, S.ftp, S.weight, Object.keys(S.plan).length, ROUTES.length, (S.walks || []).length, S.wkPlans || [], setSig()]);
+    const after = JSON.stringify([S.log.length, S.custom.length, S.ftp, S.weight, Object.keys(S.plan).length, ROUTES.length, (S.walks || []).length, S.wkPlans || [], (S.garRun || {}).at || 0, setSig()]);
     return changed || before !== after || newer;
   }
-  const SETK = ['ftp', 'weight', 'goal', 'vgear', 'gear', 'gen', 'clickMap', 'zone', 'month', 'voice', 'speedSrc', 'road', 'cDur', 'dem3d', 'wkMax', 'wkPlan', 'birthYear', 'sex'];
+  const SETK = ['ftp', 'weight', 'goal', 'vgear', 'gear', 'gen', 'clickMap', 'zone', 'month', 'voice', 'speedSrc', 'road', 'cDur', 'dem3d', 'wkMax', 'wkPlan', 'birthYear', 'sex', 'runLv', 'run10k'];
   // Einmalig pro Gerät: Laufband-Einstellungen wurden früher nicht abgeglichen. Lücken füllen;
   // beim Höchsttempo schlägt ein selbst gesetzter Wert den Standard (13,5), sonst gilt der niedrigere.
   function firstWalkMerge(o) {

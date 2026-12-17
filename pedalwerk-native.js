@@ -120,6 +120,8 @@
   }
   navigator.bluetooth = {
     getAvailability: async () => true,
+    // zuletzt benutztes Gerät ohne Liste: die App sucht es beim Verbinden selbst
+    pwKnown(id, name) { let d = DEVS.get(id); if (!d) { d = new Dev({ id, name }); DEVS.set(id, d); } return d; },
     requestDevice(opts = {}) {
       return new Promise(async (resolve, reject) => {
         pickerCss();
@@ -130,7 +132,7 @@
         let unlisten = null, done = false;
         const finish = async (dev, e) => {
           if (done) return; done = true;
-          box.remove(); if (unlisten) unlisten(); inv('ble_scan', { on: false }).catch(() => { });
+          box.remove(); if (unlisten) unlisten(); await inv('ble_scan', { on: false }).catch(() => { });
           dev ? resolve(dev) : reject(e || err('NotFoundError', 'Abgebrochen'));
         };
         const show = f => {
@@ -221,7 +223,24 @@
     await inv('write_text', { rel: STATE_FILE, data: stateJson() }).catch(e => console.warn(e));
     if (sAdded) recoverData && recoverData();
     await routeFolder();
+    await garminRun(); setInterval(garminRun, 30 * 60000);
   };
+
+  /* ---------- Garmin-Dashboard: 10-km-Prognose, Bereitschaft, harte Tage (nur lesen) ---------- */
+  function csv(s) { const L = String(s || '').trim().split(/\r?\n/), h = (L.shift() || '').split(','); return L.map(l => { const c = l.match(/("([^"]|"")*"|[^,]*)(,|$)/g).map(x => x.replace(/,$/, '').replace(/^"|"$/g, '')); return Object.fromEntries(h.map((k, i) => [k, c[i]])); }); }
+  async function garminRun() {
+    try {
+      const o = await inv('garmin_run'); if (!o || !o.prognose) return;
+      const last = (L, ok) => L.filter(ok).sort((a, b) => a.datum < b.datum ? -1 : 1).pop();
+      const p = last(csv(o.prognose), r => +r.t10k > 0), b = last(csv(o.bereit), r => r.score !== '' && isFinite(+r.score));
+      let e = {}; try { e = JSON.parse(o.einst || '{}') || {}; } catch (x) { }
+      const hf = +e.hfmax || null, ftp = +e.ftp || S.ftp, from = isoDate(new Date(Date.now() - 14 * 864e5));
+      const hard = [...new Set(csv(o.akt).filter(r => !/strength/.test(r.typ) && (r.start_lokal || '') >= from && (+r.te_aerob >= 3.5 || (hf && +r.hf_avg >= .85 * hf && +r.dauer_s >= 1200) || (/cycl|bik/.test(r.typ) && +r.watt_np >= .88 * ftp && +r.dauer_s >= 1800))).map(r => r.start_lokal.slice(0, 10)))].sort();
+      const n = { t10k: p ? Math.round(+p.t10k) : null, ready: b ? +b.score : null, readyD: b ? b.datum : null, hfmax: hf, hard };
+      const { at, ...old } = S.garRun || {};
+      if (JSON.stringify(old) !== JSON.stringify(n)) { S.garRun = { ...n, at: Date.now() }; save(); renderWalk(); }
+    } catch (x) { console.warn('Garmin-Dashboard', x); }
+  }
 
   /* ---------- Routen als GPX-Dateien in Dokumente/Pedalwerk/Routen ---------- */
   // Jede Route, die du importierst, liegt auch als Datei dort. GPX-Dateien, die du in den Ordner legst,
