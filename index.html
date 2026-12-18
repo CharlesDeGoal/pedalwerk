@@ -1574,6 +1574,10 @@ function toGarmin(e){
 /* ================= Nachbereitungsbericht ================= */
 const bucketize=(a,b)=>{const o=[];for(let i=0;i<a.length;i+=b){let s=0,c=0;for(let j=i;j<Math.min(i+b,a.length);j++)if(a[j]!=null){s+=a[j];c++}o.push(c?s/c:null)}return o};
 function bestAvg(ps,d){if(ps.length<d)return 0;let s=0,b=0;for(let i=0;i<ps.length;i++){s+=ps[i]||0;if(i>=d)s-=ps[i-d]||0;if(i>=d-1&&s/d>b)b=s/d}return Math.round(b)}
+// Bestwert einer gespeicherten Fahrt über d Sekunden, zwischengespeichert: Bericht und Player rechnen sonst jedes Mal alle Fahrten neu.
+// Gilt, solange die Sekundendaten dieselben sind (ersetzt z. B. ein Backup sie, wird neu gerechnet).
+const BESTC=new Map();
+function bestOf(id,d){const st=getStreams()[id];if(!st||!st.p)return 0;let c=BESTC.get(id);if(!c||c.p!==st.p){c={p:st.p,v:{}};BESTC.set(id,c)}return c.v[d]??(c.v[d]=bestAvg(st.p,d))}
 const npOf=ps=>{let roll=[],rs=0,a4=0,n=0,s=0;for(const p of ps){s+=p;roll.push(p);rs+=p;if(roll.length>30)rs-=roll.shift();if(roll.length===30){a4+=(rs/30)**4;n++}}return n?(a4/n)**.25:(ps.length?s/ps.length:0)};
 const CURVE=[[5,'5 s'],[15,'15 s'],[30,'30 s'],[60,'1 min'],[180,'3 min'],[300,'5 min'],[600,'10 min'],[1200,'20 min'],[1800,'30 min'],[3600,'60 min']];
 const fmtT=s=>{const h=Math.floor(s/3600),m=Math.floor(s%3600/60);return h?`${h}:${String(m).padStart(2,'0')}`:`${m}′`};
@@ -1625,7 +1629,7 @@ function openReport(id){
   let hit=null;if(tg&&meas){let c=0,k=0;blocks.forEach(bk=>{if(bk.free)return;for(let i=bk.a+5;i<bk.b;i++){if(!tg[i])continue;k++;if(Math.abs(ps[i]-tg[i])<=tg[i]*.05)c++}});hit=k>60?c/k*100:null}
   // Leistungskurve: Bestwerte aus anderen echten Fahrten
   const measIds=new Set(S.log.filter(l=>l.src!=='Soll'&&!l.manual&&l.id!==id).map(l=>l.id));
-  const rows=CURVE.filter(([d])=>d<=n).map(([d,lab])=>{let best=0;for(const k in all)if(measIds.has(k))best=Math.max(best,bestAvg(all[k].p,d));return{d,lab,cur:bestAvg(ps,d),best}});
+  const rows=CURVE.filter(([d])=>d<=n).map(([d,lab])=>{let best=0;for(const k in all)if(measIds.has(k))best=Math.max(best,bestOf(k,d));return{d,lab,cur:bestAvg(ps,d),best}});
   const prs=meas?rows.filter(r=>r.cur>r.best&&r.best>0):[];
   // Erkenntnisse
   const ins=[];
@@ -1710,7 +1714,7 @@ function peerPanel(id,ps,all,measIds,meas){
   const Z=PEER_ZWIFT[sex],ag=PEER_AGES[ai];
   // Allzeit-Bestwerte (alle echten Fahrten inkl. dieser) und Werte dieser Fahrt
   const allIds=new Set([...measIds,...(meas?[id]:[])]);
-  const rows=PEER_DUR.map(([d,lab,what])=>{let best=0;for(const k in all)if(allIds.has(k))best=Math.max(best,bestAvg(all[k].p.map(v=>v||0),d));
+  const rows=PEER_DUR.map(([d,lab,what])=>{let best=0;for(const k in all)if(allIds.has(k))best=Math.max(best,bestOf(k,d));
     const cur=meas?bestAvg(ps,d):0,ref=Z[d][ai],bw=best/wt,cw=cur/wt;return{d,lab,what,best,cur,bw,cw,ref,pB:best?peerPct(bw,ref):null,pC:cur?peerPct(cw,ref):null}});
   const ftpW=S.ftp/wt,cg=PEER_COGGAN[sex].find(c=>ftpW<c[0])[1];
   const ftpP=peerPct(ftpW/.95,Z[1200][ai]);
@@ -1892,9 +1896,10 @@ function wkSave(){
   if(R.mov<30||dist<10){WK.rec=null;renderWalk();return toast('Zu kurz – nicht gespeichert',3000)}
   const e={id:uid(),date:R.start,dur:R.mov,wall:R.wall,dist,avgV:R.sumV/R.mov,maxV:R.maxV,hr:R.hn?Math.round(R.hs/R.hn):null,hrMax:R.hn?R.hMax:null,dev:WK.dev?WK.dev.name||'':'',src:R.hasD?'Band':'Tempo'};
   if(R.kc>0)e.kcal=Math.round(R.kc);
-  if(R.plan){e.plan=R.plan;e.pid=R.pid;e.full=!!R.full;if(R.hrAdj)e.hrAdj=R.hrAdj}if(R.stadium){e.rname='Stadion';if(R.laps&&R.laps.length)e.laps=R.laps.map(x=>Math.round(x*10)/10)}
+  if(R.plan){e.plan=R.plan;e.pid=R.pid;e.full=!!R.full;if(R.hrAdj)e.hrAdj=R.hrAdj}if(R.stadium){e.rname='Stadion';if(R.laps&&R.laps.length)e.laps=R.laps.map(x=>Math.round(x*10)/10);if(R.kms&&R.kms.length)e.kms=R.kms.map(x=>Math.round(x))}
   if(R.route){e.route=R.route.id;e.rname=R.route.name}WKL().push(e);
   if(R.s&&R.s.t.length){const q=R.s;if(!q.rd.some(x=>x!=null))delete q.rd;if(!q.hr.some(x=>x))delete q.hr;putStream(e.id,{start:R.start,walk:1,...q})}
+  e.tss=walkTss(e);   // Belastung mit dem Schwellentempo von heute festhalten
   save();WK.rec=null;WK.lastId=e.id;renderWalk();toast('Laufband-Einheit gespeichert',2500)}
 // FIT-Export Laufband: Sportart Gehen/Hallengehen bis Ø 6,5 km/h, sonst Laufen/Laufband. Bei „Auf Route laufen“ mit GPS-Spur.
 function buildWalkFit(e,st){
@@ -2025,7 +2030,8 @@ function runWire(){const lv=d=>{S.runLv=Math.round(Math.max(.8,Math.min(1.3,(S.r
   if($('#rnUp'))$('#rnUp').onclick=()=>lv(.02);if($('#rnDn'))$('#rnDn').onclick=()=>lv(-.02);
   if($('#rnSg'))$('#rnSg').onclick=()=>{S.wkPlan=$('#rnSg').dataset.id;save();renderWalk()};
   $$('[data-rfb]').forEach(b=>b.onclick=()=>{const w=WKL().find(x=>x.id===WK.lastId);if(w)runFeedback(w,b.dataset.rfb)});
-  if($('#rn10'))$('#rn10').onclick=()=>{openGen(`<h3>Deine 10-km-Zeit</h3><p class="mut" style="font-size:14px">Daraus rechnet Pedalwerk alle Lauftempi. Leer lassen, um die Garmin-Prognose zu nehmen.</p><input class="f" id="rnT" placeholder="z. B. 55:00" value="${S.run10k?wkTime(S.run10k):''}"><div class="row" style="margin-top:12px"><button class="btn pri" id="rnOk">Übernehmen</button></div>`);
+  if($('#rn10'))$('#rn10').onclick=run10Dialog}
+function run10Dialog(){{openGen(`<h3>Deine 10-km-Zeit</h3><p class="mut" style="font-size:14px">Daraus rechnet Pedalwerk alle Lauftempi. Leer lassen, um die Garmin-Prognose zu nehmen.</p><input class="f" id="rnT" placeholder="z. B. 55:00" value="${S.run10k?wkTime(S.run10k):''}"><div class="row" style="margin-top:12px"><button class="btn pri" id="rnOk">Übernehmen</button></div>`);
     $('#rnOk').onclick=()=>{const s=$('#rnT').value.trim();if(!s)S.run10k=0;else{const q=s.split(':').map(Number),x=q.length===3?q[0]*3600+q[1]*60+q[2]:q.length===2?q[0]*60+q[1]:q[0]*60;if(!(x>=1500&&x<=7200))return toast('Bitte als Minuten:Sekunden eingeben, z. B. 55:00');S.run10k=x}
       S.runLv=1;save();closeGen();renderWalk()}}}
 function wkSteps(p){const o=[];if(p.seq){let t=0;return p.seq.map(([d,v,l,k])=>{const x={d,v,l,k,t0:t};t+=d;return x})}if(p.wu&&p.wu[0])o.push({d:p.wu[0],v:p.wu[1],l:'Einlaufen',k:'wu'});
@@ -2165,6 +2171,76 @@ function wkPlanWire(){runWire();
    (41 Studien, 23 111 Personen; gemessen über 3–30 m auf festem Boden). Werte gegengeprüft mit der Tabelle der
    University of Toronto (iWalk) und PMC7340824. */
 const WK_NORM={ages:['20–29','30–39','40–49','50–59','60–69','70–79','80+'],m:[1.36,1.43,1.43,1.43,1.34,1.26,.97],w:[1.34,1.34,1.39,1.31,1.24,1.13,.94]};
+/* ===== Vergleich als Läufer =====
+   Lauf-VO2max („VDOT“) aus der 10-km-Zeit nach Daniels & Gilbert (1979, Oxygen Power): Sauerstoffbedarf des Tempos
+   VO2 = −4,60 + 0,182258·v + 0,000104·v² (v in m/min) geteilt durch den Anteil der VO2max, den man über t Minuten hält:
+   0,8 + 0,1894393·e^(−0,012778·t) + 0,2989558·e^(−0,1932605·t). Gegengeprüft: 10 km in 50:00 ergibt 40,0 wie in Daniels' Tabelle.
+   Eingeordnet ins FRIEND-Register (Kaminsky et al. 2022, Mayo Clinic Proceedings, „Updated Reference Standards for
+   Cardiorespiratory Fitness …“): Perzentile 10–90 der VO2max aus maximalen Laufbandtests gesunder US-Erwachsener je Altersdekade.
+   Zahlen aus zwei übereinstimmenden Wiedergaben der Tabelle (vo2maximizer.com/norms, inscyd.com); das Original war nicht abrufbar. */
+const FRIEND={p:[10,20,30,40,50,60,70,80,90],
+ m:[[28.6,35.2,40.0,43.6,46.5,49.0,51.9,54.5,58.6],[24.9,29.8,33.5,37.0,39.7,43.4,46.4,50.0,55.5],[22.1,26.7,29.7,32.4,35.3,37.9,40.9,45.2,50.8],[18.6,22.2,24.5,26.9,29.2,31.8,34.3,38.3,43.4],
+    [15.8,18.5,20.7,22.8,24.6,26.5,28.7,32.0,37.1],[13.6,15.9,17.3,19.1,20.6,22.2,23.8,25.9,29.4],[12.9,14.8,16.1,16.6,17.6,18.4,20.0,21.4,22.8]],
+ w:[[22.5,27.2,30.8,34.0,36.6,39.0,41.8,44.8,49.0],[18.6,21.9,24.2,26.4,28.3,31.0,33.6,37.0,42.1],[17.2,19.7,21.8,23.9,25.7,27.7,30.0,33.0,37.8],[16.5,18.5,20.1,21.5,22.9,24.6,26.3,28.4,32.4],
+    [13.4,15.4,17.0,18.3,19.6,20.9,22.4,24.3,27.3],[12.3,14.0,15.2,16.2,17.2,18.3,19.6,20.8,22.8],[11.4,12.6,13.7,14.7,15.4,16.0,17.3,18.4,20.8]]};
+const vdotOf=(m,s)=>{const t=s/60,v=m/t;return(-4.6+.182258*v+.000104*v*v)/(.8+.1894393*Math.exp(-.012778*t)+.2989558*Math.exp(-.1932605*t))};
+function t10kFor(vd){let a=1200,b=9000;for(let i=0;i<50;i++){const c=(a+b)/2;if(vdotOf(10000,c)>vd)a=c;else b=c}return Math.round((a+b)/2)}
+function runPeer(){const pr=wkPeer(),b=runBase();if(!pr||b.src==='std')return null;
+  const row=FRIEND[S.sex==='w'?'w':'m'][pr.i],vd=vdotOf(10000,b.t),P=FRIEND.p,k=row.findIndex(x=>vd<x);
+  const p=k<0?90:k===0?10:Math.round(P[k-1]+10*(vd-row[k-1])/(row[k]-row[k-1]));
+  return{...pr,b,vd,row,p,lo:k===0,hi:k<0,next:k<0?null:{p:P[k],vd:row[k],t:t10kFor(row[k])}}}
+function runPeerHtml(){const pr=wkPeer();if(!pr)return'';const r=runPeer();
+  if(!r)return`<li>Für den Vergleich als Läufer brauche ich deine 10-km-Zeit (oder die Prognose von Garmin). <a href="#" id="wpRn">Jetzt eintragen</a></li>`;
+  const ag=FRIEND.p.map((p,i)=>`${p}.: ${de(r.row[i],1)}`).join(' · ');
+  return`<li>Deine 10-km-Zeit <b>${wkTime(r.b.t)}</b> (${r.b.src==='garmin'?'Garmin-Prognose':'eingetragen'}) entspricht nach Daniels &amp; Gilbert einer Lauf-VO2max von etwa <b>${de(r.vd,1)} ml/kg/min</b>.</li>
+   <li>Bei gesunden ${r.sx} ${r.ag} liegt der Median im FRIEND-Register bei ${de(r.row[4],1)} – du liegst ${r.hi?'<b>über dem 90. Perzentil</b>: fitter als 9 von 10':r.lo?'<b>unter dem 10. Perzentil</b>':`etwa beim <b>${r.p}. Perzentil</b>, also fitter als rund ${r.p} von 100`}.</li>
+   ${r.next?`<li>Bis zum ${r.next.p}. Perzentil (${de(r.next.vd,1)}) fehlen ${de(r.next.vd-r.vd,1)} ml/kg/min – das entspricht 10 km in etwa <b>${wkTime(r.next.t)}</b>.</li>`:''}
+   <li class="mut" style="list-style:none;margin-left:-18px;font-size:12px">Perzentile ${r.sx} ${r.ag} (ml/kg/min): ${ag}</li>`}
+/* ===== Vorschläge fürs Lauftraining =====
+   Regeln mit Studienbezug (Quellen auch in der Anzeige):
+   · Intensitätsverteilung: Ausdauersportler trainieren in Beobachtungsstudien rund 80 % locker (Seiler 2010, IJSPP 5:276;
+     Stöggl & Sperlich 2015, Front Physiol 6:295). „Locker“ = langsamer als die Grundlagen-Grenze des Dashboards (Pace-Faktor 1,20).
+   · Steigerung: Laufanfänger mit mehr als 30 % mehr Strecke über 2 Wochen hatten häufiger Überlastungsverletzungen
+     (Nielsen et al. 2014, JOSPT; Hazard Ratio 1,59, statistisch knapp nicht signifikant).
+   · Kraft: verbessert die Laufökonomie (Balsalobre-Fernández et al. 2016, JSCR 30:2361; Denadai et al. 2017, Sports Med;
+     Llanos-Lagos et al. 2024, Sports Med).
+   · Draußen: 1 % Steigung auf dem Band entspricht am ehesten dem Aufwand auf flacher Straße (Jones & Doust 1996,
+     J Sports Sci 14:321; gemessen bei 10,5–18 km/h). */
+function runTips(){
+  const now=Date.now(),D=864e5,b=runBase(),g=S.garRun||{},H=S.runHab||{},o=[];
+  const R=WKL().filter(w=>w.avgV>=6.5&&w.date>now-28*D),vE=b.vs/1.2;
+  let lo=0,all=0;R.forEach(w=>{const st=getStreams()[w.id];if(st&&st.v)st.v.forEach(v=>{if(v>=6.5){all++;if(v<vE)lo++}});else{all+=w.dur;if(w.avgV<vE)lo+=w.dur}});
+  if(all>=3600){const q=Math.round(lo/all*100);
+    o.push(q<70?['⚖️',`Nur <b>${q} %</b> deiner Laufzeit war locker (langsamer als ${de(vE,1)} km/h). Ausdauersportler trainieren in Studien rund <b>80 % locker</b> und nur den Rest hart. Lauf die lockeren Einheiten wirklich locker – dann sitzen die harten besser.`]
+      :q>=95&&R.length>=4?['⚡',`${q} % locker – gute Grundlage. Ein harter Reiz pro Woche fehlt: nimm einmal pro Woche den Intervall-Vorschlag oben (etwa 20 % hart passt zur 80/20-Verteilung).`]
+      :['✔',`${q} % deiner Laufzeit war locker – das passt zur 80/20-Verteilung guter Ausdauersportler.`])}
+  else o.push(['🏃','Für die Auswertung der Intensität brauche ich mindestens eine Stunde Laufen (ab 6,5 km/h) in den letzten 4 Wochen.']);
+  const km=(a,z)=>WKL().filter(w=>w.avgV>=6.5&&w.date>now-a*D&&w.date<=now-z*D).reduce((s,w)=>s+w.dist,0)/1000,k1=km(14,0),k0=km(28,14);
+  if(k0>=5&&k1>k0*1.3)o.push(['⚠️',`Deine Laufstrecke ist in 2 Wochen um <b>${Math.round((k1/k0-1)*100)} %</b> gestiegen (${de(k0,1)} → ${de(k1,1)} km). Bei Laufanfängern ging mehr als 30 % in 2 Wochen mit mehr Überlastungsverletzungen einher – lieber etwas langsamer steigern.`]);
+  const kr=g.kraft!=null?g.kraft:H.kraft!=null?H.kraft*4:null,src=g.kraft!=null?' (laut Garmin)':'';
+  o.push(kr==null?['🏋️','Machst du Krafttraining? Trag unten ein, wie oft – dann passe ich den Hinweis an.']
+    :kr<8?['🏋️',`${kr?`${kr} Krafteinheit${kr===1?'':'en'} in 4 Wochen${src}`:`Keine Krafteinheit in 4 Wochen${src}`} – <b>2 × pro Woche Kraft</b> lohnt sich: schwere Grundübungen (Kniebeugen, Kreuzheben, Ausfallschritte, Wadenheben) und Sprünge (Seilspringen, Sprunglauf, Hocksprünge). Mehrere Meta-Analysen zeigen, dass Läufer danach <b>ökonomischer laufen</b> – bei gleichem Tempo brauchen sie weniger Sauerstoff. Am besten an lockeren Tagen, nicht am Tag vor Intervallen.`]
+    :['✔',`${kr} Krafteinheiten in 4 Wochen${src} – genau richtig, dranbleiben.`]);
+  const ou=g.out!=null?g.out:H.out!=null?H.out*4:null,slow=R.length&&Math.max(...R.map(w=>w.avgV))<10.5;
+  const inc=`Auf dem Band entspricht <b>1 % Steigung</b> am ehesten dem Aufwand draußen auf flacher Straße (gemessen bei 10,5–18 km/h${slow?'; bei deinem langsameren Tempo ist der Unterschied kleiner, weil der Luftwiderstand fehlt':''}).`;
+  o.push(ou==null?['🌳',`Läufst du auch draußen? Trag es unten ein. ${inc}`]
+    :ou<4?['🌳',`${ou?`${ou} Lauf${ou===1?'':'e'} draußen in 4 Wochen${src}`:`Kein Lauf draußen in 4 Wochen${src}`} – <b>einmal pro Woche draußen</b> trainiert, was das Band nicht kann: wechselnden Untergrund, Kurven, Wind und bergab. Gerade vor einem Wettkampf wichtig. ${inc}`]
+    :['✔',`${ou} Läufe draußen in 4 Wochen${src} – gute Mischung mit dem Band. ${inc}`]);
+  return o}
+function runTipsPanel(){
+  const g=S.garRun||{},H=S.runHab||{},sel=(id,v,n)=>`<select class="f" id="${id}" style="width:auto">${['–',...Array.from({length:n+1},(_,i)=>i)].map(x=>`<option value="${x}"${String(v??'–')===String(x)?' selected':''}>${x==='–'?'?':x+' × pro Woche'}</option>`).join('')}</select>`;
+  const man=g.kraft==null||g.out==null;
+  return`<div class="panel"><h3>Vorschläge fürs Lauftraining</h3>
+   <ul style="margin:0 0 8px;padding-left:0;list-style:none;line-height:1.55;font-size:14.5px">${runTips().map(([i,t])=>`<li style="display:flex;gap:8px;margin-bottom:8px"><span>${i}</span><span>${t}</span></li>`).join('')}</ul>
+   ${man?`<div class="row" style="gap:8px;flex-wrap:wrap;align-items:center;font-size:13.5px">${g.kraft==null?`<span>Kraft</span>${sel('rhK',H.kraft,4)}`:''}${g.out==null?`<span>Läufe draußen</span>${sel('rhO',H.out,5)}`:''}<span class="mut" style="font-size:12px">(mit Garmin am Mac wird das automatisch gezählt)</span></div>`:''}
+   <details style="margin-top:8px"><summary class="mut" style="font-size:13px">Quellen</summary><ul class="mut" style="font-size:12px;line-height:1.5;padding-left:18px;margin:6px 0 0">
+    <li>Lauf-VO2max: Daniels &amp; Gilbert (1979), Oxygen Power; Daniels' Running Formula.</li>
+    <li>Vergleichswerte: Kaminsky et al. (2022), Updated Reference Standards for Cardiorespiratory Fitness (FRIEND-Register), Mayo Clinic Proceedings – Laufbandtests mit Atemgasmessung.</li>
+    <li>80/20: Seiler (2010), Int J Sports Physiol Perform 5:276–291; Stöggl &amp; Sperlich (2015), Frontiers in Physiology 6:295.</li>
+    <li>Steigerung: Nielsen et al. (2014), J Orthop Sports Phys Ther – 874 Laufanfänger, ein Jahr begleitet.</li>
+    <li>Kraft: Balsalobre-Fernández et al. (2016), J Strength Cond Res 30:2361–2368; Denadai et al. (2017), Sports Medicine; Llanos-Lagos et al. (2024), Sports Medicine.</li>
+    <li>1 % Steigung: Jones &amp; Doust (1996), J Sports Sci 14:321–327.</li></ul>
+    <p class="mut" style="font-size:11.5px;margin:6px 0 0">Wichtig: Die Lauf-VO2max ist aus der Laufzeit geschätzt, nicht gemessen. Wer ökonomisch läuft, kommt so auf einen höheren Wert, wer unökonomisch läuft, auf einen niedrigeren als im Labor. Das FRIEND-Register enthält US-Erwachsene, die zu einem Belastungstest kamen – keine reine Läufergruppe. Der Vergleich ist eine Einordnung, keine Diagnose.</p></details></div>`}
 function wkPeer(){const a=S.birthYear?new Date().getFullYear()-S.birthYear:null;if(!a||!S.sex||a<20)return null;
   const i=Math.max(0,Math.min(6,Math.floor(a/10)-2));return{i,ag:WK_NORM.ages[i],kmh:WK_NORM[S.sex==='w'?'w':'m'][i]*3.6,sx:S.sex==='w'?'Frauen':'Männer'}}
 function wkPeerPanel(){
@@ -2177,38 +2253,90 @@ function wkPeerPanel(){
     ins.push(`Dein typisches Gehtempo (Median der letzten ${walks.length} Geh-Einheiten): <b>${de(m,1)} km/h</b>. Das normale Gehtempo gesunder ${pr.sx} ${pr.ag} liegt bei <b>${de(pr.kmh,1)} km/h</b> – du gehst ${Math.abs(d)<3?'etwa gleich schnell':`<b>${de(Math.abs(d),0)} % ${d>0?'schneller':'langsamer'}</b>`}.`);
     ins.push(`Dein Höchsttempo beim Gehen: ${de(mx,1)} km/h (${de(mx/pr.kmh*100,0)} % des Normtempos).`)}
   else ins.push('Noch keine Geh-Einheit (unter 6,5 km/h) gespeichert.');
-  if(runs)ins.push(`${runs} Einheit${runs===1?'':'en'} mit Lauftempo: Dafür habe ich noch keine verlässlichen Vergleichswerte für Laufband-Einheiten – hier zählt der Vergleich mit dir selbst.`);
+  const rp=runPeerHtml();
   const tr=WK_NORM.ages.map((ag,i)=>`<tr${i===pr.i?' style="font-weight:700"':''}><td>${ag}</td><td>${de(WK_NORM.m[i]*3.6,1)}</td><td>${de(WK_NORM.w[i]*3.6,1)}</td></tr>`).join('');
   return`<div class="panel"><h3>Vergleich mit anderen</h3><div class="mut" style="font-size:12.5px;margin:-2px 0 8px">${pr.sx} ${pr.ag} · <a href="#" id="wpEdit">ändern</a></div>
-   <ul style="margin:0 0 10px;padding-left:18px;line-height:1.6;font-size:14.5px">${ins.map(i=>`<li>${i}</li>`).join('')}</ul>
-   <details><summary class="mut" style="font-size:13px">Normtabelle (km/h)</summary><table><tr><th>Alter</th><th>Männer</th><th>Frauen</th></tr>${tr}</table></details>
+   <h4 style="margin:4px 0">Gehen</h4><ul style="margin:0 0 10px;padding-left:18px;line-height:1.6;font-size:14.5px">${ins.map(i=>`<li>${i}</li>`).join('')}</ul>
+   <h4 style="margin:4px 0">Laufen${runs?` <span class="mut" style="font-weight:400;font-size:12.5px">· ${runs} Einheit${runs===1?'':'en'} mit Lauftempo</span>`:''}</h4><ul style="margin:0 0 10px;padding-left:18px;line-height:1.6;font-size:14.5px">${rp}</ul>
+   <details><summary class="mut" style="font-size:13px">Normtabelle Gehtempo (km/h)</summary><table><tr><th>Alter</th><th>Männer</th><th>Frauen</th></tr>${tr}</table></details>
    <div id="wpSet" style="display:none">${setup}</div>
-   <div class="mut" style="font-size:11.5px;margin-top:8px;line-height:1.45">Quelle: Bohannon &amp; Andrews (2011), Meta-Analyse aus 41 Studien mit über 23 000 gesunden Erwachsenen. Gemessen wurde das selbst gewählte, bequeme Gehtempo auf kurzen Strecken (3–30 m) auf festem Boden, nicht auf dem Laufband und nicht über eine ganze Einheit – der Vergleich ist deshalb nur eine grobe Einordnung.</div></div>`}
+   <div class="mut" style="font-size:11.5px;margin-top:8px;line-height:1.45">Quellen fürs Laufen stehen unter „Vorschläge fürs Lauftraining“. Gehen: Bohannon &amp; Andrews (2011), Meta-Analyse aus 41 Studien mit über 23 000 gesunden Erwachsenen. Gemessen wurde das selbst gewählte, bequeme Gehtempo auf kurzen Strecken (3–30 m) auf festem Boden, nicht auf dem Laufband und nicht über eine ganze Einheit – der Vergleich ist deshalb nur eine grobe Einordnung.</div></div>`}
 function wkPeerWire(){
   const sv=$('#wpSave');if(sv)sv.onclick=()=>{const y=+$('#wpBy').value,cy=new Date().getFullYear();if(!(y>=1930&&y<=cy-14))return toast('Bitte gültiges Geburtsjahr eingeben');S.birthYear=y;S.sex=$('#wpSex').value;save();renderWalk()};
-  const ed=$('#wpEdit');if(ed)ed.onclick=ev=>{ev.preventDefault();const s=$('#wpSet');s.style.display=s.style.display==='none'?'':'none'}}
+  const ed=$('#wpEdit');if(ed)ed.onclick=ev=>{ev.preventDefault();const s=$('#wpSet');s.style.display=s.style.display==='none'?'':'none'};
+  const rn=$('#wpRn');if(rn)rn.onclick=ev=>{ev.preventDefault();run10Dialog()};
+  const hab=(id,k)=>{const e=$(id);if(e)e.onchange=()=>{const H={...(S.runHab||{})};if(e.value==='–')delete H[k];else H[k]=+e.value;S.runHab=H;save();renderWalk()}};
+  hab('#rhK','kraft');hab('#rhO','out')}
 
 /* ===== Stadion (400-m-Bahn) ===== */
 const wkLapT=s=>{if(s==null||!isFinite(s))return'–';const m=Math.floor(s/60),x=s-m*60;return m+':'+(x<10?'0':'')+x.toFixed(1).replace('.',',')};
+// Tempomacher: Rundenzeit (s) je nach Wahl – beste Runde bisher, 10-km-Tempo oder eine eigene Zeit
+const stBestEver=()=>{const L=WKL().flatMap(w=>w.laps||[]).filter(x=>x>20);return L.length?Math.min(...L):null};
+function stPaceLap(){const m=S.stPace||'off';if(m==='best')return(window.WKP&&WKP.pb)||stBestEver();
+  if(m==='10k'){const b=runBase();return b.src==='std'?null:b.t/25/b.lv}return typeof m==='number'&&m>20?m:null}
+function stPaceTxt(){const m=S.stPace||'off',l=stPaceLap();return m==='off'?'Aus':!l?'nicht verfügbar':`${wkLapT(l)} pro Runde`}
+// Flutlicht: automatisch nach grob geschätztem Sonnenuntergang in Mitteleuropa (Sommer ca. 21:30, Winter ca. 16:30)
+function stNightNow(){const m=S.stNight||'auto';if(m!=='auto')return m==='night';const d=new Date(),doy=(d-new Date(d.getFullYear(),0,0))/864e5,c=Math.cos(2*Math.PI*(doy-172)/365),h=d.getHours()+d.getMinutes()/60;
+  return h<7-1.8*c||h>=19+2.6*c}
+// Jubel der Zuschauer: gefiltertes Rauschen (Menge) plus einzelnes Klatschen, Stärke k 0…1
+function stCheer(k){if(S.stSound===false)return;try{if(!AC)AC=new(window.AudioContext||window.webkitAudioContext)();if(AC.state==='suspended')AC.resume();
+  const t=AC.currentTime,len=1.6+1.4*k,sr=AC.sampleRate,buf=AC.createBuffer(1,Math.floor(sr*len),sr),d=buf.getChannelData(0);
+  for(let i=0;i<d.length;i++){const x=i/sr;d[i]=(Math.random()*2-1)*(1+.4*Math.sin(x*17+3*Math.sin(x*5)))}
+  for(let c=0;c<Math.round(8+22*k);c++){const s=Math.floor((.1+Math.random()*(len-.6))*sr);for(let j=0;j<600&&s+j<d.length;j++)d[s+j]+=(Math.random()*2-1)*2.4*Math.exp(-j/80)}
+  const src=AC.createBufferSource(),bp=AC.createBiquadFilter(),g=AC.createGain();src.buffer=buf;bp.type='bandpass';bp.frequency.value=950;bp.Q.value=.55;
+  g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.12+.2*k,t+.3);g.gain.exponentialRampToValueAtTime(.001,t+len);src.connect(bp);bp.connect(g);g.connect(AC.destination);src.start(t);src.stop(t+len)}catch(e){}}
+const stPace=s=>s>0&&isFinite(s)?wkTime(s):'';
+// Rundenauswertung nach dem Lauf: Balken je Runde (höher = schneller), Gleichmäßigkeit und Einteilung (erste gegen zweite Hälfte)
+function wkLapsHtml(w){const L=(w.laps||[]).filter(x=>x>0);if(L.length<2)return'';
+  const sum=a=>a.reduce((s,x)=>s+x,0),mn=Math.min(...L),mx=Math.max(...L),avg=sum(L)/L.length,cv=Math.sqrt(sum(L.map(x=>(x-avg)**2))/L.length)/avg*100;
+  const h=Math.floor(L.length/2),d=sum(L.slice(L.length-h))/h-sum(L.slice(0,h))/h;
+  const ev=cv<2.5?'sehr gleichmäßig':cv<5?'gleichmäßig':cv<9?'etwas ungleichmäßig':'ungleichmäßig';
+  const sp=Math.abs(d)<.5?'Beide Hälften gleich schnell – perfekt eingeteilt.':d<0?`Negativer Split: In der zweiten Hälfte warst du pro Runde ${de(-d,1)} s schneller – stark eingeteilt.`:`In der zweiten Hälfte warst du pro Runde ${de(d,1)} s langsamer – nächstes Mal etwas ruhiger anlaufen.`;
+  const hi=x=>mx===mn?100:25+75*(1/x-1/mx)/(1/mn-1/mx);
+  const bars=L.map((x,i)=>`<div title="Runde ${i+1}: ${wkLapT(x)}" style="flex:1;min-width:3px;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%">
+    <div style="width:100%;height:${hi(x).toFixed(0)}%;border-radius:3px 3px 0 0;background:${x===mn?'#ffd54a':x===mx?'#ff7a6b':'#2f7de1'}"></div>${L.length<=24?`<div class="mut" style="font-size:10px">${i+1}</div>`:''}</div>`).join('');
+  const km=(w.kms||[]).length?`<div class="mut" style="font-size:13px;margin-top:6px">Kilometer: ${w.kms.map((x,i)=>`${i+1}. ${wkTime(x)}`).join(' · ')}</div>`:'';
+  return`<div style="margin-top:12px"><b style="font-size:14.5px">Rundenauswertung</b> <span class="mut" style="font-size:13px">${L.length} Runden · Ø ${wkLapT(avg)} · schnellste ${wkLapT(mn)} · langsamste ${wkLapT(mx)}</span>
+    <div style="display:flex;align-items:flex-end;gap:2px;height:96px;margin:8px 0 4px">${bars}</div>
+    <div style="font-size:14px">Tempo ${ev} (Rundenzeiten schwanken um ${de(cv,1)} %). ${sp}</div>${km}</div>`}
 function wkStadiumOpen(){
-  if(window.WKP)return;if(!WK.rec)wkStart();if(WK.rec){WK.rec.stadium=true;WK.rec.laps=[]}
-  const p=window.WKP={walk:true,stadium:true,route:null,dist:0,run:false,recSec:null,ghost:null,v:0,last:performance.now(),done:false,t:null,laps:WK.rec?WK.rec.laps:[],lapT:0,board:null};
+  if(window.WKP)return;if(!WK.rec)wkStart();if(WK.rec){WK.rec.stadium=true;WK.rec.laps=[];WK.rec.kms=[]}
+  if(S.stSound!==false){try{if(!AC)AC=new(window.AudioContext||window.webkitAudioContext)();AC.resume()}catch(e){}}   // Ton nur nach Tipp freigeschaltet
+  const p=window.WKP={walk:true,stadium:true,route:null,dist:0,run:false,recSec:null,ghost:null,v:0,last:performance.now(),done:false,t:null,laps:WK.rec?WK.rec.laps:[],lapT:0,board:null,
+    kms:WK.rec?WK.rec.kms:[],kmT:0,mv:0,pd:0,pv:0,paceOn:false,gs:0,pb:stBestEver(),night:stNightNow()};
   wkSet('wkpName','🏟 Stadion · 400-m-Bahn');
   $('#wkp').classList.add('on');document.body.style.overflow='hidden';
   try{if('wakeLock'in navigator)navigator.wakeLock.request('screen').then(l=>{WKLOCK=l}).catch(()=>{})}catch(e){}
   if(window.W3D&&W3D.stadium)W3D.stadium();else wkSet('wkpMsg','3D-Welt nicht geladen');
   p.t=setInterval(wkpTick,200);wkpTick()}
 function wkStadiumTick(p,now,dt,fr,sp,v){
-  p.v=v;p.run=v>0;p.dist+=v*dt;if(v>0)p.lapT+=dt;
+  const lt=stPaceLap();p.paceOn=!!lt;
+  p.v=v;p.run=v>0;p.dist+=v*dt;
+  if(v>0){p.lapT+=dt;p.kmT+=dt;p.mv+=dt;p.pv=lt?400/lt:0;p.pd+=p.pv*dt}else p.pv=0;   // Tempomacher wartet, wenn das Band steht
+  // Runden
   const n=Math.floor(p.dist/400);
   if(n>p.laps.length){const t=p.lapT,best=p.laps.length?Math.min(...p.laps):null;p.laps.push(t);p.lapT=0;
-    toast(best!=null&&t<best?`🏆 Runde ${p.laps.length}: ${wkLapT(t)} – schnellste Runde!`:`Runde ${p.laps.length}: ${wkLapT(t)}`,3000)}
+    const rec=p.pb!=null&&t<p.pb&&t>20,top=best!=null&&t<best;if(rec)p.pb=t;
+    toast(rec?`🏆 Runde ${p.laps.length}: ${wkLapT(t)} – neuer Rundenrekord!`:top?`🏆 Runde ${p.laps.length}: ${wkLapT(t)} – schnellste Runde heute!`:`Runde ${p.laps.length}: ${wkLapT(t)}`,3000);
+    if(rec||top)stCheer(rec?1:.7)}
+  // Kilometer-Zeiten
+  const nk=Math.floor(p.dist/1000);
+  if(nk>p.kms.length){const t=p.kmT;p.kms.push(t);p.kmT=0;toast(`km ${p.kms.length}: ${wkTime(t)}${p.kms.length>1?` (${t<p.kms[p.kms.length-2]?'schneller':'langsamer'} als km ${p.kms.length-1})`:''}`,3000);stCheer(.35)}
+  // Abstand zum Tempomacher (mit 2 m Spielraum, damit es beim Gleichauf nicht ständig meldet)
+  let gap=null;if(lt&&p.mv>5){gap=p.dist-p.pd;const s=gap>2?1:gap<-2?-1:p.gs;
+    if(s===1&&p.gs===-1){toast('💨 Tempomacher überholt!',2500);stCheer(.6)}else if(s===-1&&p.gs===1)toast('Der Tempomacher zieht vorbei – dranbleiben!',2500);p.gs=s}
   const best=p.laps.length?Math.min(...p.laps):null,last=p.laps.length?p.laps[p.laps.length-1]:null,frac=(p.dist%400)/400,d=new Date();
-  p.board={lap:p.laps.length+1,cur:wkLapT(p.lapT),last:last!=null?wkLapT(last):'',best:best!=null?wkLapT(best):'',clock:String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')};
+  // Hochrechnung mit deinem bisherigen Schnitt auf die nächste übliche Strecke
+  const avg=p.dist>=200?1000*p.mv/p.dist:null,goal=[[1000,'1 km'],[3000,'3 km'],[5000,'5 km'],[10000,'10 km'],[21097.5,'Halbmarathon'],[42195,'Marathon']].find(([m])=>m>p.dist+50);
+  const proj=avg&&goal?`${goal[1]} ≈ ${wkTime(avg*goal[0]/1000)}`:'';
+  const gapT=gap==null?'':Math.abs(gap)<2?'gleichauf mit Tempomacher':`${gap>0?'+':'−'}${Math.round(Math.abs(gap))} m zum Tempomacher`;
+  p.board={lap:p.laps.length+1,cur:wkLapT(p.lapT),last:last!=null?wkLapT(last):'',best:best!=null?wkLapT(best):'',clock:String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0'),
+    pace:sp>0?stPace(3600/sp):'',split:p.kms.length?`km ${p.kms.length}: ${wkTime(p.kms[p.kms.length-1])}`:avg?`Ø ${stPace(avg)} /km`:'',proj,
+    gap:gap==null?'':Math.abs(gap)<2?'= HASE':`${gap>0?'+':'−'}${Math.round(Math.abs(gap))} m HASE`,gapC:gap==null||Math.abs(gap)<2?'#d6dde6':gap>0?'#7ee08a':'#ff7a6b'};
   const R=WK.rec,h=curHR()||(WK.hr&&now-WK.hrAt<5000?WK.hr:null);
-  wkSet('wkpV',fr?de(sp,1):'–');wkSet('wkpD',de(p.dist/1000,2));wkSet('wkpDs','km gesamt');wkSet('wkpT',wkTime(R?R.mov:0));wkSet('wkpH',h?String(h):'–');
+  wkSet('wkpV',fr?de(sp,1):'–');wkSet('wkpD',de(p.dist/1000,2));wkSet('wkpDs',sp>0?`km · ${stPace(3600/sp)} /km`:'km gesamt');wkSet('wkpT',wkTime(R?R.mov:0));wkSet('wkpH',h?String(h):'–');
   wkSet('wkpGl','Runde');wkSet('wkpG',String(p.laps.length+1));wkSet('wkpGs',best!=null?`beste ${wkLapT(best)}`:`läuft ${wkLapT(p.lapT)}`);
-  wkSet('wkpPct',`${Math.round(frac*400)} / 400 m · ${wkLapT(p.lapT)}`);$('#wkpBar').style.width=(frac*100).toFixed(1)+'%';
+  wkSet('wkpPct',`${Math.round(frac*400)} / 400 m · ${wkLapT(p.lapT)}${gapT?' · '+gapT:''}${proj?' · '+proj:''}`);$('#wkpBar').style.width=(frac*100).toFixed(1)+'%';
   wkSet('wkpMsg',WK.prog?wkProgMsg():!WK.dev?'Kein Laufband verbunden – im Tab „Laufband“ verbinden':!fr?'Gerade keine Daten vom Band':v===0?'Band steht – deine Figur wartet':'')}
 function wkTick(){try{
   wkProgTick();
@@ -2246,14 +2374,20 @@ function renderWalk(){
    <div id="wkX" class="mut" style="font-size:13px;margin:6px 0"></div>
    <div class="panel"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><div id="wkRec" class="mut" style="font-size:13.5px">${WK.rec?'':'Zum Aufzeichnen einer Einheit erst verbinden, dann „Start“.'}</div>
      <div class="row">${WK.rec?'<button class="btn pri" id="wkEnd">Beenden &amp; speichern</button><button class="btn ghost" id="wkDrop">Verwerfen</button>':`<button class="btn pri" id="wkGo"${c?'':' disabled'}>▶ Start</button>`}</div></div></div>
-   ${last?`<div class="panel" style="border-color:rgba(255,176,32,.4)"><h3>Einschätzung der letzten Einheit</h3><ul style="margin:0;padding-left:18px;line-height:1.6;font-size:14.5px">${wkInsights(last).map(i=>`<li>${i}</li>`).join('')}</ul>${runFbHtml(last)}${getStreams()[last.id]?'<div class="row" style="margin-top:10px"><button class="btn" id="wkLastGar">Zu Garmin ↗</button></div>':''}</div>`:''}
+   ${last?`<div class="panel" style="border-color:rgba(255,176,32,.4)"><h3>Einschätzung der letzten Einheit</h3><ul style="margin:0;padding-left:18px;line-height:1.6;font-size:14.5px">${wkInsights(last).map(i=>`<li>${i}</li>`).join('')}</ul>${wkLapsHtml(last)}${runFbHtml(last)}${getStreams()[last.id]?'<div class="row" style="margin-top:10px"><button class="btn" id="wkLastGar">Zu Garmin ↗</button></div>':''}</div>`:''}
    ${wkPlanPanel()}
-   <div class="panel"><div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap"><div><h3 style="margin:0">🏟 Stadion · 400-m-Bahn</h3><div class="mut" style="font-size:13px">Runden laufen vor vollen Rängen, mit Rundenzeiten auf der Anzeigetafel. Keine Steigung.</div></div><button class="btn pri" id="wkStGo">Ins Stadion</button></div></div>
+   <div class="panel"><div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap"><div><h3 style="margin:0">🏟 Stadion · 400-m-Bahn</h3><div class="mut" style="font-size:13px">Runden laufen vor vollen Rängen, mit Rundenzeiten, km-Zeiten und Hochrechnung auf der Anzeigetafel. Keine Steigung.</div></div><button class="btn pri" id="wkStGo">Ins Stadion</button></div>
+     ${(()=>{const pb=stBestEver(),b=runBase(),m=S.stPace||'off',o=(v,t,dis)=>`<option value="${v}"${String(m)===v||(v==='own'&&typeof m==='number')?' selected':''}${dis?' disabled':''}>${t}</option>`;
+       return`<div class="row" style="gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px;font-size:13.5px"><span>Tempomacher</span><select class="f" id="stPc" style="width:auto">${o('off','Aus')}${o('best',`Deine beste Runde${pb?` (${wkLapT(pb)})`:' (noch keine)'}`,!pb)}${o('10k',`10-km-Tempo${b.src==='std'?' (10-km-Zeit fehlt)':` (${wkLapT(b.t/25/b.lv)} pro Runde)`}`,b.src==='std')}${o('own',`Eigene Rundenzeit${typeof m==='number'?` (${wkLapT(m)})`:' …'}`)}</select>
+         <span>Licht</span><select class="f" id="stNt" style="width:auto">${[['auto','Automatisch nach Uhrzeit'],['day','Tag'],['night','Flutlicht-Abend']].map(([v,t])=>`<option value="${v}"${(S.stNight||'auto')===v?' selected':''}>${t}</option>`).join('')}</select>
+         <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="stSnd"${S.stSound!==false?' checked':''}> Jubel</label></div>
+       <div class="mut" style="font-size:12.5px;margin-top:6px">Der Tempomacher läuft als grüne Figur auf Bahn 2, mit Lichtband an der Innenkante. Er startet mit dir und wartet, wenn das Band steht.</div>`})()}</div>
    <div class="panel"><h3>Auf Route laufen · 3D</h3>${ROUTES.length?`<div class="row" style="gap:8px;flex-wrap:wrap"><select class="f" id="wkRt" style="flex:1;min-width:200px">${ROUTES.map(r=>`<option value="${r.id}"${r.id===S.walkRoute?' selected':''}>${esc(r.name)} · ${de(r.dist/1000,1)} km</option>`).join('')}</select><button class="btn pri" id="wkRtGo">🏔 Los</button></div>
      <div class="mut" style="font-size:13px;margin-top:8px">Deine Figur läuft in der 3D-Welt so schnell, wie das Band läuft. Die Steigung der Route wird nur angezeigt – das Band wird nicht gesteuert. Die Einheit wird dabei aufgezeichnet.</div>`:'<p class="mut" style="margin:0;font-size:13.5px">Noch keine Route. Lade im Bereich „Routen“ eine GPX-Datei – es sind dieselben Routen wie fürs Rad.</p>'}</div>
    <div class="panel"><h3>Deine Laufband-Einheiten</h3>${list.length?`<div class="mut" style="font-size:13px;margin-bottom:6px">Diese Woche: ${W.length} Einheit${W.length===1?'':'en'} · ${de(W.reduce((a,x)=>a+x.dist,0)/1000,1)} km · ${Math.round(W.reduce((a,x)=>a+x.dur,0)/60)} min · insgesamt ${list.length} Einheiten, ${de(list.reduce((a,x)=>a+x.dist,0)/1000,1)} km</div>
-     <table><tr><th>Datum</th><th>Zeit</th><th>km</th><th>Ø km/h</th><th>max</th><th>Puls</th><th></th></tr>${list.slice(0,20).map(x=>`<tr><td>${new Date(x.date).toLocaleDateString('de-DE',{weekday:'short',day:'2-digit',month:'2-digit'})}${x.rname?`<div class="mut" style="font-size:11.5px">${esc(x.rname)}</div>`:''}</td><td>${wkTime(x.dur)}</td><td>${de(x.dist/1000,2)}</td><td>${de(x.avgV,1)}</td><td>${de(x.maxV,1)}</td><td>${x.hr||'–'}</td><td style="white-space:nowrap">${getStreams()[x.id]?`<button class="btn sm" data-wfit="${x.id}" title=".fit herunterladen">.fit</button> <button class="btn sm" data-wgar="${x.id}" title="Zu Garmin Connect">Garmin ↗</button> `:''}<button class="btn sm ghost" data-wd="${x.id}">✕</button></td></tr>`).join('')}</table>`:'<p class="mut" style="margin:0">Noch keine Einheit gespeichert.</p>'}</div>
+     <table><tr><th>Datum</th><th>Zeit</th><th>km</th><th>Ø km/h</th><th>max</th><th>Puls</th><th></th></tr>${list.slice(0,20).map(x=>`<tr><td>${new Date(x.date).toLocaleDateString('de-DE',{weekday:'short',day:'2-digit',month:'2-digit'})}${x.rname?`<div class="mut" style="font-size:11.5px">${esc(x.rname)}</div>`:''}</td><td>${wkTime(x.dur)}</td><td>${de(x.dist/1000,2)}</td><td>${de(x.avgV,1)}</td><td>${de(x.maxV,1)}</td><td>${x.hr||'–'}</td><td style="white-space:nowrap">${x.laps&&x.laps.length>1?`<button class="btn sm" data-wlap="${x.id}" title="Rundenauswertung">🏟</button> `:''}${getStreams()[x.id]?`<button class="btn sm" data-wfit="${x.id}" title=".fit herunterladen">.fit</button> <button class="btn sm" data-wgar="${x.id}" title="Zu Garmin Connect">Garmin ↗</button> `:''}<button class="btn sm ghost" data-wd="${x.id}">✕</button></td></tr>`).join('')}</table>`:'<p class="mut" style="margin:0">Noch keine Einheit gespeichert.</p>'}</div>
    ${wkPeerPanel()}
+   ${runTipsPanel()}
    <details class="panel" id="wkDet"${open?' open':''}><summary><b>Diagnose</b> <span class="mut" style="font-size:13px">– welches Protokoll spricht das Band?</span></summary>
      <p style="font-size:14px;margin:8px 0"><b id="wkVerd">${esc(wkVerdict())}</b></p>
      <pre id="wkRaw" style="white-space:pre-wrap;font-size:12px;max-height:280px;overflow:auto;background:var(--panel2);padding:10px;border-radius:10px;margin:0">${esc(wkDiagText())}</pre>
@@ -2267,6 +2401,12 @@ function renderWalk(){
   if($('#wkDrop'))$('#wkDrop').onclick=e=>armBtn(e.currentTarget,'Wirklich verwerfen?',()=>{WK.rec=null;wkLiveClear();renderWalk()});
   $('#wkCopy').onclick=async()=>{try{await navigator.clipboard.writeText(wkDiagText());toast('Diagnose kopiert – jetzt im Chat einfügen',3000)}catch(e){toast('Kopieren geht hier nicht – Text markieren und kopieren',4000)}};
   $$('[data-wfit]').forEach(b=>b.onclick=()=>{const w=WKL().find(x=>x.id===b.dataset.wfit);if(w)wkExportFit(w)});
+  $$('[data-wlap]').forEach(b=>b.onclick=()=>{const w=WKL().find(x=>x.id===b.dataset.wlap);if(w)openGen(`<h2 style="margin-top:0">🏟 Stadion vom ${new Date(w.date).toLocaleString('de-DE',{dateStyle:'medium',timeStyle:'short'})}</h2>${wkLapsHtml(w)}<div class="row" style="margin-top:14px"><button class="btn" id="wlapX">Schließen</button></div>`);if(w)$('#wlapX').onclick=closeGen});
+  if($('#stPc'))$('#stPc').onchange=e=>{const v=e.target.value;if(v==='own'){const c=typeof S.stPace==='number'?wkLapT(S.stPace).replace(',','.'):'2:00',s=prompt('Rundenzeit für 400 m (Minuten:Sekunden), z. B. 2:00',c);
+      const q=s?s.trim().replace(',','.').split(':').map(Number):[],x=q.length===2?q[0]*60+q[1]:q[0];if(!(x>=40&&x<=900)){toast('Bitte als Minuten:Sekunden eingeben, z. B. 2:00',3000);return renderWalk()}S.stPace=Math.round(x*10)/10}
+    else S.stPace=v;save();renderWalk()};
+  if($('#stNt'))$('#stNt').onchange=e=>{S.stNight=e.target.value;save()};
+  if($('#stSnd'))$('#stSnd').onchange=e=>{S.stSound=e.target.checked;save();if(S.stSound)stCheer(.5)};
   $$('[data-wgar]').forEach(b=>b.onclick=()=>{const w=WKL().find(x=>x.id===b.dataset.wgar);if(w)wkToGarmin(w)});
   if($('#wkLastGar'))$('#wkLastGar').onclick=()=>{const w=WKL().find(x=>x.id===WK.lastId);if(w)wkToGarmin(w)};
   $$('[data-wd]').forEach(b=>b.onclick=()=>{if(b.dataset.arm){S.walks=WKL().filter(x=>x.id!==b.dataset.wd);dropStream(b.dataset.wd);save();renderWalk()}else{b.dataset.arm=1;b.textContent='Löschen?';setTimeout(()=>{if(b.isConnected){delete b.dataset.arm;b.textContent='✕'}},3000)}});
@@ -2310,12 +2450,25 @@ $('#wkpEnd').onclick=()=>{wkSave();wkRouteClose()};
 $('#wk3d').onclick=()=>{if(!window.W3D)return;W3D.cycle();if(S.view3d==='off')W3D.cycle()};
 setInterval(wkTick,1000);
 
+/* ===== Belastung der Laufband-Einheiten (für Fitness, Form und Coach) =====
+   Näherung wie Lauf-TSS: Intensität = Tempo ÷ Schwellentempo (aus 10-km-Zeit bzw. Garmin-Prognose), über die Sekunden
+   wie bei NP mit der 4. Potenz gemittelt (Intervalle zählen mehr als ihr Schnitt), TSS = Stunden × Intensität² × 100.
+   Gehen mit 5 km/h ergibt so etwa 20–25 TSS pro Stunde (je nach 10-km-Zeit), lockeres Laufen 50–70. Steigung kennt das Band meist nicht. */
+var WTSS={};
+function walkTss(w){if(w.tss!=null)return w.tss;const vs=runBase().vs,k=w.id+':'+vs;if(WTSS[k]!=null)return WTSS[k];
+  const st=getStreams()[w.id];let q=0,n=0;
+  if(st&&st.v)for(const v of st.v)if(v>.05){const r=Math.min(1.3,v/vs);q+=r**4;n++}
+  const IF=n?(q/n)**.25:Math.min(1.3,(w.avgV||0)/vs);
+  return WTSS[k]=Math.round((w.dur||0)/3600*IF*IF*100)}
+// Rad-Logbuch plus Laufband-Einheiten – nur für Belastungsrechnungen (XP, Abzeichen und Wochenziel bleiben beim Rad)
+function loadLog(){return S.log.concat((S.walks||[]).filter(w=>isFinite(w.date)&&w.dur>0).map(w=>({id:w.id,name:w.rname||'Laufband',date:w.date,dur:w.dur,tss:walkTss(w),walk:1,full:w.full})))}
+
 /* ================= Fitness ================= */
 const dayKey=t=>{const d=new Date(t);d.setHours(0,0,0,0);return d.getTime()};
 function weekKey(t){const x=new Date(t);x.setHours(0,0,0,0);x.setDate(x.getDate()-((x.getDay()+6)%7));return x.getTime()}
 function pmc(days=90){
-  const tss={};S.log.forEach(l=>{const k=dayKey(l.date);tss[k]=(tss[k]||0)+(l.tss||0)});
-  const today=dayKey(Date.now()),first=S.log.length?Math.min(...S.log.map(l=>dayKey(l.date))):today;
+  const LL=loadLog(),tss={};LL.forEach(l=>{const k=dayKey(l.date);tss[k]=(tss[k]||0)+(l.tss||0)});
+  const today=dayKey(Date.now()),first=LL.length?Math.min(...LL.map(l=>dayKey(l.date))):today;
   let ctl=0,atl=0;const out=[];
   for(let d=Math.min(first,today-days*DAY);d<=today;d=dayKey(d+DAY*1.5)){const t=tss[d]||0,tsb=ctl-atl;ctl+=(t-ctl)/42;atl+=(t-atl)/7;out.push({d,tss:t,ctl,atl,tsb})}
   return out.slice(-days);
@@ -2353,18 +2506,18 @@ function barChart(el,data,{h=170}={}){
 }
 function renderFitness(){
   const P90=pmc(90),cur=P90[P90.length-1],wk=weekKey(Date.now());
-  const thisW=S.log.filter(l=>weekKey(l.date)===wk),fl=formLabel(cur.ctl-cur.atl);
+  const LL=loadLog(),thisW=LL.filter(l=>weekKey(l.date)===wk),fl=formLabel(cur.ctl-cur.atl),nW=thisW.filter(l=>l.walk).length;
   const ftp28=S.ftpHist.filter(h=>h.date<Date.now()-28*DAY).slice(-1)[0];
   $('#kpis').innerHTML=[
     [`${S.ftp} W`,'FTP',S.weight?`${de(S.ftp/S.weight,2)} W/kg`:''],
     [Math.round(cur.ctl),'Fitness (CTL)',`${cur.ctl>=(P90[Math.max(0,P90.length-29)].ctl)?'↗':'↘'} vs. vor 4 Wochen: ${Math.round(P90[Math.max(0,P90.length-29)].ctl)}`],
     [Math.round(cur.atl),'Ermüdung (ATL)',''],
     [(cur.ctl-cur.atl>0?'+':'')+Math.round(cur.ctl-cur.atl),'Form (TSB)',`<span style="color:${fl[1]}">${fl[0]}</span>`],
-    [thisW.reduce((a,l)=>a+(l.tss||0),0),'TSS diese Woche',`${thisW.length} Einheit${thisW.length===1?'':'en'} · ${fmtMin(thisW.reduce((a,l)=>a+l.dur,0))}`],
+    [thisW.reduce((a,l)=>a+(l.tss||0),0),'TSS diese Woche',`${thisW.length} Einheit${thisW.length===1?'':'en'}${nW?` (davon ${nW} Laufband)`:''} · ${fmtMin(thisW.reduce((a,l)=>a+l.dur,0))}`],
   ].map(([v,l,s])=>`<div class="stat"><div class="l">${l}</div><div class="v">${v}</div><div class="s">${s}</div></div>`).join('');
   lineChart($('#pmcChart'),P90,[{n:'Fitness',c:'#2f7de1',v:p=>p.ctl},{n:'Ermüdung',c:'#e0602f',v:p=>p.atl}],{h:210});
   lineChart($('#tsbChart'),P90,[{n:'Form',c:'#546a7a',v:p=>p.tsb}],{h:130,zero:true,area:(X,Y,mn,mx)=>`<rect x="${X(0)}" y="${Y(-10)}" width="${X(P90.length-1)-X(0)}" height="${Y(-30)-Y(-10)}" fill="#22c55e" opacity=".08"/><text x="${X(0)+4}" y="${Y(-10)+12}" fill="#0f8a4b" font-size="10">produktiv</text>`});
-  const weeks=[];for(let k=11;k>=0;k--){const ws=weekKey(Date.now()-k*7*DAY),L=S.log.filter(l=>weekKey(l.date)===ws);weeks.push({k:ws,v:L.reduce((a,l)=>a+(l.tss||0),0),n:L.length,dur:L.reduce((a,l)=>a+l.dur,0),lab:'KW'+isoWeek(ws)})}
+  const weeks=[];for(let k=11;k>=0;k--){const ws=weekKey(Date.now()-k*7*DAY),L=LL.filter(l=>weekKey(l.date)===ws);weeks.push({k:ws,v:L.reduce((a,l)=>a+(l.tss||0),0),n:L.length,dur:L.reduce((a,l)=>a+l.dur,0),lab:'KW'+isoWeek(ws)})}
   barChart($('#weekChart'),weeks);
   $('#ftpHist').innerHTML='FTP-Verlauf: '+S.ftpHist.slice(-8).map(h=>`${new Date(h.date).toLocaleDateString('de-DE',{day:'2-digit',month:'2-digit',year:'2-digit'})}: <b style="color:var(--text)">${h.ftp} W</b>`).join(' → ');
   $('#zoneTbl').innerHTML=`<tr><th>Zone</th><th>Name</th><th>% FTP</th><th>Watt</th></tr>`+ZONES.map((z,i)=>{const lo=i?ZONES[i-1].max+.01:0,hi=z.max;return`<tr><td><span class="zdot" style="background:${z.hex}"></span>${z.n}</td><td>${z.name}</td><td>${Math.round(lo*100)}${hi>9?'+':'–'+Math.round(hi*100)} %</td><td>${Math.round(lo*S.ftp)}${hi>9?'+':'–'+Math.round(hi*S.ftp)} W</td></tr>`}).join('');
@@ -2410,7 +2563,7 @@ $('#restoreIn').onchange=async()=>{const f=$('#restoreIn').files[0];$('#restoreI
   // Laufband: Einheiten, eigene Intervalle und Lauf-Einstellungen gingen beim Einspielen bisher verloren
   {const wids=new Set(WKL().map(w=>w.id));(d.walks||[]).forEach(w=>{if(w&&w.id&&isFinite(w.date)&&!wids.has(w.id))WKL().push(w)});
    const pids=new Set((S.wkPlans||[]).map(w=>w.id));S.wkPlans=(S.wkPlans||[]).concat((d.wkPlans||[]).filter(w=>w&&w.id&&!pids.has(w.id)));
-   ['birthYear','sex','run10k','runLv','wkMax','wkHr','wkPlan','walkRoute','garRun'].forEach(k=>{if(d[k]!=null)S[k]=d[k]})}
+   ['birthYear','sex','run10k','runLv','wkMax','wkHr','wkPlan','walkRoute','garRun','runHab','stPace','stNight','stSound'].forEach(k=>{if(d[k]!=null)S[k]=d[k]})}
   const rids=new Set(ROUTES.map(r=>r.id));(d.routes||[]).forEach(r=>{if(!rids.has(r.id))ROUTES.push(r)});saveRoutes();
   if(d.streams)Object.entries(d.streams).forEach(([k,v])=>putStream(k,v));save();ftpIn.value=S.ftp;renderAll();toast('Backup eingespielt ✔')}catch(e){toast('Keine gültige Backup-Datei')}};
 $('#resetBtn').onclick=()=>{openGen(`<h3>Wirklich alles löschen?</h3><p class="mut">Eigene Workouts, Routen, Logbuch, Plan – alles weg.</p><div class="row"><button class="btn pri" id="rsYes" style="background:var(--bad);border-color:var(--bad)">Ja, löschen</button><button class="btn" onclick="closeGen()">Abbrechen</button></div>`);
@@ -2471,7 +2624,7 @@ function renderProgress(){
     $('#gT').onchange=()=>{$('#gV').value={rides:S.gen?S.gen.p.n:3,min:180,tss:250}[$('#gT').value]};$('#gS').onclick=()=>{const v=+$('#gV').value;if(v>0){S.goal={t:$('#gT').value,v};save();closeGen();renderProgress()}}};
 }
 /* --- während der Fahrt --- */
-function allTimeBests(){const all=getStreams(),ids=new Set(S.log.filter(l=>l.src!=='Soll'&&!l.manual).map(l=>l.id)),o={60:0,300:0,1200:0};for(const k in all)if(ids.has(k))for(const d in o)o[d]=Math.max(o[d],bestAvg(all[k].p,+d));return o}
+function allTimeBests(){const all=getStreams(),ids=new Set(S.log.filter(l=>l.src!=='Soll'&&!l.manual).map(l=>l.id)),o={60:0,300:0,1200:0};for(const k in all)if(ids.has(k))for(const d in o)o[d]=Math.max(o[d],bestOf(k,+d));return o}
 /* ================= Ghost: frühere Fahrt derselben Route bzw. desselben Workouts ================= */
 // Route im Modus „Strecke/Steigung“: Ghost fährt als Position mit (Meter voraus/zurück, 3D-Fahrer).
 // Workout im ERG: Watt sind festgelegt, also wird der Puls verglichen (weniger Puls bei gleicher Leistung = fitter).
@@ -2667,7 +2820,7 @@ function focusOf(l){const st=getStreams()[l.id],key=l.id+(st?1:0);if(FOC[key])re
   else o[lif(l)<.76?'low':'high']=l.tss||0;
   return FOC[key]=o}
 function coachState(){
-  const now=Date.now(),L=S.log.filter(l=>l.date<=now).sort((a,b)=>a.date-b.date),last=L[L.length-1],f=formNow(),lv=athleteLevel(S.ftp,S.weight).L;
+  const now=Date.now(),L=loadLog().filter(l=>l.date<=now).sort((a,b)=>a.date-b.date),last=L[L.length-1],f=formNow(),lv=athleteLevel(S.ftp,S.weight).L;
   const sum=d=>L.filter(l=>l.date>now-d*DAY).reduce((a,l)=>a+(l.tss||0),0),l7=sum(7),l28=sum(28),hist=L.length?(now-L[0].date)/DAY:0,thin=hist<21||L.length<6;
   const chronic=l28/Math.max(1,Math.min(4,hist/7)),base=[[90,180],[130,240],[200,340],[300,480]][lv],rng=thin?base:[Math.max(60,chronic*.8),Math.max(120,chronic*1.3)];
   const rem=Math.max(0,...L.slice(-6).map(l=>(l.date+l.dur*1000-now)/36e5+recH(l.tss||0,lif(l))));

@@ -138,7 +138,7 @@
     const after = JSON.stringify([S.log.length, S.custom.length, S.ftp, S.weight, Object.keys(S.plan).length, ROUTES.length, (S.walks || []).length, S.wkPlans || [], (S.garRun || {}).at || 0, setSig()]);
     return changed || before !== after || newer;
   }
-  const SETK = ['ftp', 'weight', 'goal', 'vgear', 'gear', 'gen', 'clickMap', 'zone', 'month', 'voice', 'speedSrc', 'road', 'cDur', 'dem3d', 'wkMax', 'wkPlan', 'birthYear', 'sex', 'runLv', 'run10k', 'wkHr'];
+  const SETK = ['ftp', 'weight', 'goal', 'vgear', 'gear', 'gen', 'clickMap', 'zone', 'month', 'voice', 'speedSrc', 'road', 'cDur', 'dem3d', 'wkMax', 'wkPlan', 'birthYear', 'sex', 'runLv', 'run10k', 'wkHr', 'runHab', 'stPace', 'stNight', 'stSound'];
   // Einmalig pro Gerät: Laufband-Einstellungen wurden früher nicht abgeglichen. Lücken füllen;
   // beim Höchsttempo schlägt ein selbst gesetzter Wert den Standard (13,5), sonst gilt der niedrigere.
   function firstWalkMerge(o) {

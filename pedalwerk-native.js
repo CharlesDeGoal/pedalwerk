@@ -236,7 +236,10 @@
       let e = {}; try { e = JSON.parse(o.einst || '{}') || {}; } catch (x) { }
       const hf = +e.hfmax || null, ftp = +e.ftp || S.ftp, from = isoDate(new Date(Date.now() - 14 * 864e5));
       const hard = [...new Set(csv(o.akt).filter(r => !/strength/.test(r.typ) && (r.start_lokal || '') >= from && (+r.te_aerob >= 3.5 || (hf && +r.hf_avg >= .85 * hf && +r.dauer_s >= 1200) || (/cycl|bik/.test(r.typ) && +r.watt_np >= .88 * ftp && +r.dauer_s >= 1800))).map(r => r.start_lokal.slice(0, 10)))].sort();
-      const n = { t10k: p ? Math.round(+p.t10k) : null, ready: b ? +b.score : null, readyD: b ? b.datum : null, hfmax: hf, hard };
+      // für die Trainingsvorschläge: Kraft-Einheiten und Läufe draußen (nicht Laufband) der letzten 28 Tage
+      const f28 = isoDate(new Date(Date.now() - 28 * 864e5)), A = csv(o.akt).filter(r => (r.start_lokal || '') >= f28);
+      const kraft = A.filter(r => /strength/.test(r.typ || '')).length, out = A.filter(r => /running/.test(r.typ || '') && !/treadmill|indoor|virtual/.test(r.typ)).length;
+      const n = { t10k: p ? Math.round(+p.t10k) : null, ready: b ? +b.score : null, readyD: b ? b.datum : null, hfmax: hf, hard, kraft, out };
       const { at, ...old } = S.garRun || {};
       if (JSON.stringify(old) !== JSON.stringify(n)) { S.garRun = { ...n, at: Date.now() }; save(); renderWalk(); }
     } catch (x) { console.warn('Garmin-Dashboard', x); }

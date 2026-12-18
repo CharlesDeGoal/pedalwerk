@@ -257,11 +257,11 @@
 
 
   /* ---------- Läufer (Laufband-Modus) ---------- */
-  function makeWalker() {
+  function makeWalker(shirtCol) {
     const g = new T.Group(), mats = {};
     const mat = (c, rough = .75) => mats[c] || (mats[c] = new T.MeshStandardMaterial({ color: new T.Color(c).convertSRGBToLinear(), roughness: rough }));
     const part = (geo, c, parent, x, y, z) => { const m = new T.Mesh(geo, mat(c)); m.castShadow = true; m.position.set(x, y, z); parent.add(m); return m; };
-    const shirt = '#ff6b2c', pants = '#1b1e24', skin = '#e3b89a', shoe = '#f4f4f2';
+    const shirt = shirtCol || '#ff6b2c', pants = '#1b1e24', skin = '#e3b89a', shoe = '#f4f4f2';
     const body = new T.Group(); body.rotation.x = .05; g.add(body);
     part(new T.CylinderGeometry(.15, .13, .56, 10), shirt, body, 0, 1.2, 0);
     part(new T.CylinderGeometry(.14, .14, .16, 10), pants, body, 0, .93, 0);
@@ -850,13 +850,23 @@
     const key = JSON.stringify(B); if (key === w.board.key) return; w.board.key = key;
     const c = w.board.c, x = c.getContext('2d'), W2 = c.width, H2 = c.height;
     x.fillStyle = '#05080c'; x.fillRect(0, 0, W2, H2);
-    x.fillStyle = '#ffb020'; x.font = 'bold 64px system-ui,sans-serif'; x.textAlign = 'left'; x.fillText('PEDALWERK ARENA', 40, 80);
-    x.textAlign = 'right'; x.fillStyle = '#9fb3c8'; x.font = 'bold 52px system-ui,sans-serif'; x.fillText(B.clock, W2 - 40, 80);
-    x.textAlign = 'center'; x.fillStyle = '#fff'; x.font = 'bold 140px system-ui,sans-serif'; x.fillText('RUNDE ' + B.lap, W2 / 2, 235);
-    x.font = 'bold 46px system-ui,sans-serif';
-    x.textAlign = 'left'; x.fillStyle = '#7ee08a'; x.fillText('Jetzt ' + B.cur, 40, 350);
-    x.textAlign = 'center'; x.fillStyle = '#fff'; x.fillText(B.last ? 'Letzte ' + B.last : '', W2 / 2, 350);
-    x.textAlign = 'right'; x.fillStyle = '#ffd54a'; x.fillText(B.best ? 'Beste ' + B.best : '', W2 - 40, 350);
+    // Zeile 1: Name, Abstand zum Tempomacher, Uhrzeit
+    x.fillStyle = '#ffb020'; x.font = 'bold 50px system-ui,sans-serif'; x.textAlign = 'left'; x.fillText('PEDALWERK ARENA', 36, 64);
+    if (B.gap) { x.textAlign = 'center'; x.fillStyle = B.gapC || '#7ee08a'; x.font = 'bold 46px system-ui,sans-serif'; x.fillText(B.gap, W2 / 2 + 110, 64); }
+    x.textAlign = 'right'; x.fillStyle = '#9fb3c8'; x.font = 'bold 46px system-ui,sans-serif'; x.fillText(B.clock, W2 - 36, 64);
+    // Zeile 2: Runde groß
+    x.textAlign = 'center'; x.fillStyle = '#fff'; x.font = 'bold 118px system-ui,sans-serif'; x.fillText('RUNDE ' + B.lap, W2 / 2, 190);
+    // Zeile 3: Tempo pro km, letzte km-Zeit, Hochrechnung
+    x.font = 'bold 40px system-ui,sans-serif';
+    x.textAlign = 'left'; x.fillStyle = '#8fd3ff'; x.fillText(B.pace ? B.pace + ' /km' : '', 36, 268);
+    x.textAlign = 'center'; x.fillStyle = '#d6dde6'; x.fillText(B.split || '', W2 / 2, 268);
+    x.textAlign = 'right'; x.fillStyle = '#c7a6ff'; x.fillText(B.proj || '', W2 - 36, 268);
+    x.fillStyle = '#1c2530'; x.fillRect(36, 296, W2 - 72, 3);
+    // Zeile 4: Rundenzeiten
+    x.font = 'bold 44px system-ui,sans-serif';
+    x.textAlign = 'left'; x.fillStyle = '#7ee08a'; x.fillText('Jetzt ' + B.cur, 36, 362);
+    x.textAlign = 'center'; x.fillStyle = '#fff'; x.fillText(B.last ? 'Letzte ' + B.last : '', W2 / 2, 362);
+    x.textAlign = 'right'; x.fillStyle = '#ffd54a'; x.fillText(B.best ? 'Beste ' + B.best : '', W2 - 36, 362);
     w.board.t.needsUpdate = true;
   }
   function buildStadium(host) {
@@ -868,13 +878,17 @@
     host.appendChild(ren.domElement);
     ren.domElement.addEventListener('webglcontextlost', e => { e.preventDefault(); if (W !== w || !w.on) return; w.on = false; setTimeout(() => { if (W === w && PX() && PX().stadium) { dispose(); showStadium(); } }, 400); });
     const sc = w.scene = new T.Scene();
-    sc.background = canvasTex(4, 256, (g, cw, ch) => { const gr = g.createLinearGradient(0, 0, 0, ch); gr.addColorStop(0, '#4f8fd0'); gr.addColorStop(.55, '#9cc9ee'); gr.addColorStop(1, '#e6f1f8'); g.fillStyle = gr; g.fillRect(0, 0, cw, ch); });
-    sc.fog = new T.Fog('#cfe3f2', 260, 900);
+    // Flutlicht-Abend: dunkler Himmel, schwaches Umgebungslicht, Licht kommt steil von oben (von den Masten)
+    const night = w.night = !!(PX() && PX().night);
+    const sky = night ? ['#060b16', '#16233a', '#2b3550'] : ['#4f8fd0', '#9cc9ee', '#e6f1f8'];
+    sc.background = canvasTex(4, 256, (g, cw, ch) => { const gr = g.createLinearGradient(0, 0, 0, ch); gr.addColorStop(0, sky[0]); gr.addColorStop(.55, sky[1]); gr.addColorStop(1, sky[2]); g.fillStyle = gr; g.fillRect(0, 0, cw, ch); });
+    sc.fog = night ? new T.Fog('#141c2c', 180, 700) : new T.Fog('#cfe3f2', 260, 900);
+    if (night) ren.toneMappingExposure = 1.0;
     w.cam = new T.PerspectiveCamera(60, 1, .2, 2000);
-    sc.add(new T.HemisphereLight('#e8f3ff', '#5d7a45', .75));
-    const sun = w.sun = new T.DirectionalLight('#fff2da', 1.55); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+    sc.add(night ? new T.HemisphereLight('#9fb4d8', '#26301f', .32) : new T.HemisphereLight('#e8f3ff', '#5d7a45', .75));
+    const sun = w.sun = night ? new T.DirectionalLight('#eef2ff', 1.3) : new T.DirectionalLight('#fff2da', 1.55); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
     Object.assign(sun.shadow.camera, { left: -40, right: 40, top: 40, bottom: -40, near: 10, far: 400 }); sun.shadow.bias = -.0004; sun.shadow.normalBias = .04;
-    sc.add(sun, sun.target); w.sunDir = new T.Vector3(.45, .8, .35).normalize();
+    sc.add(sun, sun.target); w.sunDir = (night ? new T.Vector3(.18, .95, .22) : new T.Vector3(.45, .8, .35)).normalize();
     const std = (c, r = .9) => new T.MeshStandardMaterial({ color: new T.Color(c).convertSRGBToLinear(), roughness: r, side: T.DoubleSide });   // gespiegelte Extrusionen → beidseitig
     // Boden außen, Innenraum (Rasen mit Mähstreifen), Bahn, Linien
     const ground = new T.Mesh(new T.PlaneGeometry(1600, 1600), std('#6f8f57', 1)); ground.rotation.x = -Math.PI / 2; ground.position.y = -.05; ground.receiveShadow = true; sc.add(ground);
@@ -905,7 +919,11 @@
     const o = {};
     for (const s of [ST.L * .5, ST.L + Math.PI * ST.RM * .5, ST.L * 1.5 + Math.PI * ST.RM, 2 * ST.L + Math.PI * ST.RM * 1.5]) {
       stAt(s, rTop - 2, o); const mast = new T.Mesh(new T.CylinderGeometry(.6, .9, hTop + 30, 10), std('#9aa3ad', .5)); mast.position.set(o.x, (hTop + 30) / 2, o.z); mast.castShadow = true; sc.add(mast);
-      const lamp = new T.Mesh(new T.BoxGeometry(8, 4, 1), new T.MeshStandardMaterial({ color: '#fffbe8', emissive: '#fff4c2', emissiveIntensity: 1.2 })); lamp.position.set(o.x, hTop + 31, o.z); lamp.lookAt(0, 0, 0); sc.add(lamp);
+      const lamp = new T.Mesh(new T.BoxGeometry(8, 4, 1), new T.MeshStandardMaterial({ color: '#fffbe8', emissive: '#fff4c2', emissiveIntensity: night ? 3.2 : 1.2 })); lamp.position.set(o.x, hTop + 31, o.z); lamp.lookAt(0, 0, 0); sc.add(lamp);
+      if (night) { // Lichtschein um die Strahler
+        w.halo = w.halo || canvasTex(128, 128, (g, cw, ch) => { const gr = g.createRadialGradient(cw / 2, ch / 2, 0, cw / 2, ch / 2, cw / 2); gr.addColorStop(0, 'rgba(255,250,225,1)'); gr.addColorStop(.25, 'rgba(255,240,200,.45)'); gr.addColorStop(1, 'rgba(255,240,200,0)'); g.fillStyle = gr; g.fillRect(0, 0, cw, ch); });
+        const hs = new T.Sprite(new T.SpriteMaterial({ map: w.halo, color: '#fff6d8', transparent: true, blending: T.AdditiveBlending, depthWrite: false })); hs.scale.set(30, 30, 1); hs.position.copy(lamp.position); sc.add(hs);
+      }
     }
     // Anzeigetafel hinter der Kurve am Ende der Gegengeraden
     const board = stBoard(w); board.position.set(-ST.HL - 20, 14, 0); board.rotation.y = Math.PI / 2; sc.add(board);
@@ -925,6 +943,10 @@
     stFans(w, 0, true);
     // Läufer
     w.me = makeWalker(); sc.add(w.me.g);
+    // Tempomacher: grüne Figur auf Bahn 2 und ein Lichtband auf der Innenkante, das im Zieltempo mitläuft
+    w.pacer = makeWalker('#21c46b'); w.pacer.g.visible = false; sc.add(w.pacer.g); w.pd = null; w.pcr = 0;
+    const plM = new T.MeshBasicMaterial({ color: '#3dff86', toneMapped: false }); w.plights = [];
+    for (let i = 0; i < 16; i++) { const m = new T.Mesh(new T.BoxGeometry(.1, .05, .38), plM); m.visible = false; sc.add(m); w.plights.push(m); }
     return w;
   }
   function mergeSimple(geos) { // mehrere nicht-indizierte Geometrien zu einer zusammenfügen
@@ -944,7 +966,7 @@
     });
     F.shirts.instanceMatrix.needsUpdate = F.rest.instanceMatrix.needsUpdate = true; if (all && F.shirts.instanceColor) F.shirts.instanceColor.needsUpdate = true;
   }
-  const so1 = {}, so2 = {}, so3 = {};
+  const so1 = {}, so2 = {}, so3 = {}, so4 = {};
   function stFrame(now) {
     const w = W; if (!w || !w.on || !w.stadium) return; w.raf = requestAnimationFrame(stFrame);
     const dt = Math.min(.1, (now - w.lastT) / 1000); w.lastT = now;
@@ -954,6 +976,12 @@
     const lane = ST.RM + .31;                     // Mitte Bahn 1
     const me = stAt(w.d, lane, so1); w.me.g.position.set(me.x, .03, me.z); w.me.g.rotation.set(0, Math.atan2(me.tx, me.tz), 0);
     w.crank += w.v * 4.9 * dt; w.me.pose(w.crank);
+    if (p.paceOn) {   // Tempomacher läuft mit seinem Tempo weiter und wird sanft auf den gemeldeten Stand gezogen
+      if (w.pd == null || Math.abs(p.pd - w.pd) > 60) w.pd = p.pd; else { w.pd += (p.pv || 0) * dt; w.pd += (p.pd - w.pd) * Math.min(1, dt * 1.5); }
+      const o = stAt(w.pd, lane + ST.LANE, so4); w.pacer.g.visible = true; w.pacer.g.position.set(o.x, .03, o.z); w.pacer.g.rotation.set(0, Math.atan2(o.tx, o.tz), 0);
+      w.pcr += (p.pv || 0) * 4.9 * dt; w.pacer.pose(w.pcr);
+      w.plights.forEach((m, i) => { stAt(w.pd - i * .55, ST.R0 - .06, so4); m.visible = true; m.position.set(so4.x, .09, so4.z); m.rotation.y = Math.atan2(so4.tx, so4.tz); m.scale.y = 1 - i / 20; });
+    } else if (w.pacer.g.visible) { w.pacer.g.visible = false; w.plights.forEach(m => m.visible = false); w.pd = null; }
     const md = mode(), cam = w.cam; w.me.g.visible = md !== 'ego';
     let px, py, pz, lx, ly, lz;
     if (md === 'ego') { stAt(w.d + 20, lane, so2); px = me.x + me.tx * .35; pz = me.z + me.tz * .35; py = 1.62; lx = so2.x; ly = 1.3; lz = so2.z; }
