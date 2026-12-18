@@ -174,8 +174,12 @@
     const want = new Set([...S.log, ...(S.walks || [])].map(l => sfile(l.id).slice(D_STREAMS.length + 1)));
     const have = new Set(Object.keys(STREAMS).map(id => sfile(id).slice(D_STREAMS.length + 1)));
     let got = 0;
-    // bis zu 4 Dateien gleichzeitig laden (beim ersten Abgleich eines neuen Geräts viel schneller)
-    await pool(names.filter(n => want.has(n) && !have.has(n)), 4, async n => {
+    // Ist der Speicher voll (Grenze in streamLimit), nur Einheiten laden, die neuer sind als die älteste hier gespeicherte –
+    // ältere würden sofort wieder herausfallen und bei jedem Abgleich erneut geladen.
+    const lim = typeof streamLimit === 'function' ? streamLimit() : Infinity, local = Object.values(STREAMS);
+    const oldest = local.length >= lim ? Math.min(...local.map(s => s.start || 0)) : -Infinity;
+    const dateOf = new Map([...S.log, ...(S.walks || [])].map(l => [sfile(l.id).slice(D_STREAMS.length + 1), l.date || 0]));
+    await pool(names.filter(n => want.has(n) && !have.has(n) && dateOf.get(n) > oldest), 4, async n => {
       const d = await download(`${D_STREAMS}/${n}`); if (!d) return;
       try { const o = JSON.parse(d.text); if (o && o.id && o.st) { pulling = true; try { putStream(o.id, o.st); } finally { pulling = false; } got++; } } catch (e) { }
     });
@@ -222,7 +226,9 @@
       renderPanel();
     });
   }
-  function schedule() { if (!connected() || pulling) return; clearTimeout(pushTimer); pushTimer = setTimeout(() => sync(false), 2500); }
+  // Während der Fahrt (Player offen) nichts hochladen – z. B. speichert jeder Gangwechsel. Nach dem Schließen wird nachgeholt.
+  let afterRide = false;
+  function schedule() { if (!connected() || pulling) return; clearTimeout(pushTimer); pushTimer = setTimeout(() => { if (inPlayer()) afterRide = true; else sync(false); }, 2500); }
 
   /* ---------- Einhängen in die App ---------- */
   function hook() {
@@ -232,6 +238,7 @@
       _put(id, st);
       if (!pulling && connected()) serial(() => upload(sfile(id), JSON.stringify({ id, st })).catch(e => console.warn('Dropbox', e)));
     };
+    const _cp = closePlayer; closePlayer = function () { _cp(); if (afterRide) { afterRide = false; schedule(); } };
     // Gerät wieder aufgeweckt / App wieder im Vordergrund → neuen Stand holen
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && !inPlayer()) sync(true); });
     setInterval(() => { if (document.visibilityState === 'visible' && !inPlayer()) sync(true); }, 5 * 60 * 1000);

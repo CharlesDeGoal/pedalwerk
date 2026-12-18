@@ -564,6 +564,9 @@ function toast(m,ms=2200){const t=$('#toast');t.textContent=m;t.classList.add('o
 function download(name,data,type='application/octet-stream'){if(window.PW_DOWNLOAD)return PW_DOWNLOAD(name,data);const u=URL.createObjectURL(data instanceof Blob?data:new Blob([data],{type}));const a=document.createElement('a');a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),5000)}
 function openGen(html,wide){const b=$('#genBody');b.innerHTML=html;b.classList.toggle('wide',!!wide);b.scrollTop=0;$('#mGen').classList.add('on')}
 function closeGen(){$('#mGen').classList.remove('on')}
+// Gefährliche Knöpfe (Verwerfen, Löschen): erster Tipp fragt nach, erst ein zweiter Tipp innerhalb von 3 s führt aus
+function armBtn(b,ask,fn){if(b.dataset.arm){delete b.dataset.arm;fn();return}const o=b.textContent,oc=b.style.color;b.dataset.arm=1;b.textContent=ask;b.style.color='var(--bad)';
+  setTimeout(()=>{if(b.isConnected&&b.dataset.arm){delete b.dataset.arm;b.textContent=o;b.style.color=oc}},3000)}
 $('#mGen').onclick=e=>{if(e.target.id==='mGen')closeGen()};
 
 const ZONES=[
@@ -613,7 +616,8 @@ function getStreams(){return STREAMS}
 function persistStreams(put,del){
   if(DB.db){idbTx('streams','readwrite',t=>{const s=t.objectStore('streams');put.forEach(k=>s.put(STREAMS[k],k));del.forEach(k=>s.delete(k))}).catch(e=>{console.warn(e);toast('Sekundendaten konnten nicht gespeichert werden')});return}
   try{localStorage.setItem(SKEY,JSON.stringify(STREAMS))}catch(e){const ids=Object.keys(STREAMS).sort((a,b)=>STREAMS[a].start-STREAMS[b].start);delete STREAMS[ids[0]];try{localStorage.setItem(SKEY,JSON.stringify(STREAMS))}catch(e2){}}}
-function putStream(id,st){STREAMS[id]=st;const ids=Object.keys(STREAMS).sort((a,b)=>STREAMS[a].start-STREAMS[b].start),lim=DB.db?MAXSTREAMS:25,gone=[];
+const streamLimit=()=>DB.db?MAXSTREAMS:25;   // so viele Einheiten mit Sekundendaten bleiben im Speicher, ältere fallen heraus
+function putStream(id,st){STREAMS[id]=st;const ids=Object.keys(STREAMS).sort((a,b)=>STREAMS[a].start-STREAMS[b].start),lim=streamLimit(),gone=[];
   while(ids.length>lim){const k=ids.shift();delete STREAMS[k];gone.push(k)}persistStreams([id],gone)}
 function dropStream(id){if(!(id in STREAMS))return;delete STREAMS[id];persistStreams([],[id])}
 function clearStreams(){STREAMS={};if(DB.db)idbTx('streams','readwrite',t=>t.objectStore('streams').clear()).catch(()=>{});try{localStorage.removeItem(SKEY)}catch(e){}}
@@ -1111,7 +1115,7 @@ function renderRoutes(){fixEle();
   $('#rWucd').onchange=e=>{S.routeWucd=e.target.checked;save();renderRoutes()};
   $('#rGo').onclick=()=>startPlayer(w);
   $('#rZwo').onclick=()=>download(safeName(r.name)+'.zwo',toZwo(w),'application/xml');
-  $('#rDel').onclick=()=>{ROUTES=ROUTES.filter(x=>x.id!==r.id);delete CLIMBS[r.id];selRoute=null;saveRoutes();renderRoutes()};
+  $('#rDel').onclick=e=>armBtn(e.currentTarget,'🗑 Wirklich löschen?',()=>{ROUTES=ROUTES.filter(x=>x.id!==r.id);delete CLIMBS[r.id];selRoute=null;saveRoutes();renderRoutes()});
   $('#rRen').onclick=()=>{const n=prompt('Neuer Name für die Route:',r.name);if(n&&n.trim()){r.name=n.trim();saveRoutes();renderRoutes()}};
   $$('[data-climb]').forEach(b=>b.onclick=()=>{const c=cl[+b.dataset.climb],nr=subRoute(r,c.d0-300,c.d1+100,`${c.cat.n} km ${de(c.d0/1000)}`);selRoute=nr.id;renderRoutes();toast('Anstieg als eigene Route angelegt ✔');$('#routeDetail').scrollIntoView({behavior:'smooth'})});
   $('#rSub').onclick=()=>{const a=parseFloat($('#rA').value)*1000,b=parseFloat($('#rB').value)*1000;
@@ -1519,7 +1523,7 @@ function finish(full){
   $('#fSave').onclick=()=>{const e=doSave();openReport(e.id)};
   $('#fGarmin').onclick=()=>{const e=doSave();toGarmin(e)};
   if($('#fCont'))$('#fCont').onclick=closeGen;
-  $('#fDisc').onclick=()=>{closeGen();closePlayer()};
+  $('#fDisc').onclick=e=>armBtn(e.currentTarget,'Wirklich verwerfen?',()=>{closeGen();closePlayer()});
 }
 
 /* ================= FIT-Export (für Garmin Connect) ================= */
@@ -1880,8 +1884,11 @@ function wkInsights(w){
   o.push(`Diese Woche: ${W.length} Einheit${W.length===1?'':'en'}, ${de(W.reduce((a,x)=>a+x.dist,0)/1000,1)} km, ${Math.round(W.reduce((a,x)=>a+x.dur,0)/60)} min.`);
   return o}
 function wkStart(){const fr0=!!WK.dev&&performance.now()-WK.last<3000;WK.rec={start:Date.now(),wall:0,mov:0,sumV:0,maxV:0,int:0,dd:0,pd:fr0&&WK.dist!=null?WK.dist:null,hasD:false,hs:0,hn:0,hMax:0,k0:null,kc:0,s:{t:[],v:[],d:[],hr:[],rd:[]}};WK.lastId=null;renderWalk()}
+// Absturz-Rettung: laufende Laufband-Aufzeichnung alle 15 s in IndexedDB zwischenspeichern (wie beim Rad)
+function wkLiveSnap(){if(DB.db&&WK.rec)idbTx('kv','readwrite',t=>t.objectStore('kv').put(WK.rec,'wklive')).catch(()=>{})}
+function wkLiveClear(){if(DB.db)idbTx('kv','readwrite',t=>t.objectStore('kv').delete('wklive')).catch(()=>{})}
 function wkSave(){
-  const R=WK.rec;if(!R)return;const dist=Math.round(R.hasD?R.dd:R.int);
+  const R=WK.rec;if(!R)return;const dist=Math.round(R.hasD?R.dd:R.int);wkLiveClear();
   if(R.mov<30||dist<10){WK.rec=null;renderWalk();return toast('Zu kurz – nicht gespeichert',3000)}
   const e={id:uid(),date:R.start,dur:R.mov,wall:R.wall,dist,avgV:R.sumV/R.mov,maxV:R.maxV,hr:R.hn?Math.round(R.hs/R.hn):null,hrMax:R.hn?R.hMax:null,dev:WK.dev?WK.dev.name||'':'',src:R.hasD?'Band':'Tempo'};
   if(R.kc>0)e.kcal=Math.round(R.kc);
@@ -2212,7 +2219,8 @@ function wkTick(){try{
       const h=curHR()||(WK.hr&&now-WK.hrAt<5000?WK.hr:null);if(h){R.hs+=h;R.hn++;R.hMax=Math.max(R.hMax,h)}}
     if(fr&&WK.kcal!=null){if(R.k0!=null&&WK.kcal>=R.k0)R.kc+=WK.kcal-R.k0;R.k0=WK.kcal}
     {const t=Math.round((Date.now()-R.start)/1000),S2=R.s,h=curHR()||(WK.hr&&now-WK.hrAt<5000?WK.hr:null);
-     if(!S2.t.length||t>S2.t[S2.t.length-1]){S2.t.push(t);S2.v.push(fr&&v!=null?Math.round(v*100)/100:0);S2.d.push(Math.round(R.hasD?R.dd:R.int));S2.hr.push(h||null);S2.rd.push(window.WKP&&WKP.walk?Math.round(WKP.dist*10)/10:null)}}}
+     if(!S2.t.length||t>S2.t[S2.t.length-1]){S2.t.push(t);S2.v.push(fr&&v!=null?Math.round(v*100)/100:0);S2.d.push(Math.round(R.hasD?R.dd:R.int));S2.hr.push(h||null);S2.rd.push(window.WKP&&WKP.walk?Math.round(WKP.dist*10)/10:null)}}
+    if(R.mov>=30&&R.wall-(R.snapAt||0)>=15){R.snapAt=R.wall;wkLiveSnap()}}
   const set=(id,t)=>{const e=document.getElementById(id);if(e&&e.textContent!==t)e.textContent=t};
   if(!document.getElementById('wkV'))return;
   const dm=R?(R.hasD?R.dd:R.int):(fr&&WK.dist!=null?WK.dist:null),tm=R?R.mov:(fr&&WK.elapsed!=null?WK.elapsed:null),h=curHR()||(WK.hr&&now-WK.hrAt<5000?WK.hr:null);
@@ -2256,7 +2264,7 @@ function renderWalk(){
   if($('#wkStGo'))$('#wkStGo').onclick=wkStadiumOpen;
   wkPlanWire();wkPeerWire();
   if($('#wkGo'))$('#wkGo').onclick=wkStart;if($('#wkEnd'))$('#wkEnd').onclick=wkSave;
-  if($('#wkDrop'))$('#wkDrop').onclick=()=>{WK.rec=null;renderWalk()};
+  if($('#wkDrop'))$('#wkDrop').onclick=e=>armBtn(e.currentTarget,'Wirklich verwerfen?',()=>{WK.rec=null;wkLiveClear();renderWalk()});
   $('#wkCopy').onclick=async()=>{try{await navigator.clipboard.writeText(wkDiagText());toast('Diagnose kopiert – jetzt im Chat einfügen',3000)}catch(e){toast('Kopieren geht hier nicht – Text markieren und kopieren',4000)}};
   $$('[data-wfit]').forEach(b=>b.onclick=()=>{const w=WKL().find(x=>x.id===b.dataset.wfit);if(w)wkExportFit(w)});
   $$('[data-wgar]').forEach(b=>b.onclick=()=>{const w=WKL().find(x=>x.id===b.dataset.wgar);if(w)wkToGarmin(w)});
@@ -2399,6 +2407,10 @@ $('#restoreIn').onchange=async()=>{const f=$('#restoreIn').files[0];$('#restoreI
   if(d.ftp)S.ftp=d.ftp;if(d.weight)S.weight=d.weight;Object.assign(S.plan,d.plan||{});if(d.ftpHist)S.ftpHist=d.ftpHist;if(d.clickMap)Object.assign(S.clickMap,d.clickMap);
   // persönlicher Plan, Wochenziel & Einstellungen gingen beim Einspielen bisher verloren
   if(d.gen&&!S.gen)S.gen=d.gen;if(d.goal&&d.goal.v>0)S.goal=d.goal;['vgear','routeStyle','routeWucd','routeCtl'].forEach(k=>{if(d[k]!=null)S[k]=d[k]});
+  // Laufband: Einheiten, eigene Intervalle und Lauf-Einstellungen gingen beim Einspielen bisher verloren
+  {const wids=new Set(WKL().map(w=>w.id));(d.walks||[]).forEach(w=>{if(w&&w.id&&isFinite(w.date)&&!wids.has(w.id))WKL().push(w)});
+   const pids=new Set((S.wkPlans||[]).map(w=>w.id));S.wkPlans=(S.wkPlans||[]).concat((d.wkPlans||[]).filter(w=>w&&w.id&&!pids.has(w.id)));
+   ['birthYear','sex','run10k','runLv','wkMax','wkHr','wkPlan','walkRoute','garRun'].forEach(k=>{if(d[k]!=null)S[k]=d[k]})}
   const rids=new Set(ROUTES.map(r=>r.id));(d.routes||[]).forEach(r=>{if(!rids.has(r.id))ROUTES.push(r)});saveRoutes();
   if(d.streams)Object.entries(d.streams).forEach(([k,v])=>putStream(k,v));save();ftpIn.value=S.ftp;renderAll();toast('Backup eingespielt ✔')}catch(e){toast('Keine gültige Backup-Datei')}};
 $('#resetBtn').onclick=()=>{openGen(`<h3>Wirklich alles löschen?</h3><p class="mut">Eigene Workouts, Routen, Logbuch, Plan – alles weg.</p><div class="row"><button class="btn pri" id="rsYes" style="background:var(--bad);border-color:var(--bad)">Ja, löschen</button><button class="btn" onclick="closeGen()">Abbrechen</button></div>`);
@@ -2545,7 +2557,7 @@ function liveRecover(snap){const r=snap.rec,meas=r.some(x=>x[0]!=null),ps=r.map(
   S.log.push(e);putStream(e.id,{start:snap.start,p:ps,hr:r.map(x=>x[1]),cad:r.map(x=>x[2]),rd:r.map(x=>x[4]??null),tg:r.map(x=>x[3]),si:r.map(x=>x[5]),steps:snap.steps});save();return e}
 async function recoverData(){
   if(!DB.db)return;let msgs=[];
-  try{const kv=await idbTx('kv','readonly',t=>({st:t.objectStore('kv').get('state'),lv:t.objectStore('kv').get('live')}));
+  try{const kv=await idbTx('kv','readonly',t=>({st:t.objectStore('kv').get('state'),lv:t.objectStore('kv').get('live'),wl:t.objectStore('kv').get('wklive')}));
     const hadLog=S.log.length,added=mergeState(kv.st.result);
     if(added)msgs.push(`${added} Einheit(en) aus der Sicherung wiederhergestellt`);
     // Sekundendaten ohne Logbuch-Eintrag
@@ -2554,8 +2566,19 @@ async function recoverData(){
       const meas=st.p.some(v=>v!=null&&v>0);S.log.push(entryFromData({id,name:'Wiederhergestelltes Training',cat:'Wiederhergestellt',start:st.start,ps:st.p.map(v=>v||0),hrs:st.hr||[],cads:st.cad||[],meas,ftp:S.ftp,note:'Aus Sekundendaten wiederhergestellt'}));orph++}
     if(orph)msgs.push(`${orph} Einheit(en) aus den Sekundendaten wieder eingetragen`);
     if(added||orph){S.log.sort((a,b)=>a.date-b.date);save()}else if(!kv.st.result)save();
-    const lv=kv.lv.result;
-    if(lv&&lv.rec&&lv.rec.length>=120&&!S.log.some(l=>l.id===lv.id)){
+    const lv=kv.lv.result,bikeOpen=!!(lv&&lv.rec&&lv.rec.length>=120&&!S.log.some(l=>l.id===lv.id));
+    // unterbrochene Laufband-Einheit (nur anbieten, wenn nicht gerade das Rad-Fenster offen ist – sonst beim nächsten Start)
+    const wl=kv.wl&&kv.wl.result;
+    if(wl&&wl.start&&!bikeOpen){
+      if(wl.mov>=30&&wl.s&&!WKL().some(x=>x.date===wl.start)){
+        openGen(`<h2 style="margin-top:0">⚠️ Unterbrochene Laufband-Einheit gefunden</h2>
+          <p>Vom ${new Date(wl.start).toLocaleString('de-DE',{dateStyle:'medium',timeStyle:'short'})} · ${wkTime(wl.mov)} Bewegungszeit${wl.plan?` · ${esc(wl.plan)}`:''}.</p>
+          <p class="mut" style="font-size:13.5px">Die Aufzeichnung wurde nicht regulär beendet (z. B. weil die App abgestürzt ist). Soll sie ins Laufband-Logbuch?</p>
+          <div class="row" style="margin-top:12px"><button class="btn pri" id="wlSave">Ins Logbuch übernehmen</button><button class="btn ghost" id="wlDrop">Verwerfen</button></div>`);
+        $('#wlSave').onclick=()=>{WK.rec=wl;closeGen();wkSave()};
+        $('#wlDrop').onclick=e=>armBtn(e.currentTarget,'Wirklich verwerfen?',()=>{wkLiveClear();closeGen()})}
+      else wkLiveClear()}
+    if(bikeOpen){
       openGen(`<h2 style="margin-top:0">⚠️ Unterbrochenes Training gefunden</h2>
         <p>${esc(lv.name)} vom ${new Date(lv.start).toLocaleString('de-DE',{dateStyle:'medium',timeStyle:'short'})} · ${fmt(lv.rec.length)} gefahren.</p>
         <p class="mut" style="font-size:13.5px">Das Training wurde nicht regulär beendet (z. B. weil der Browser abgestürzt ist). Soll es ins Logbuch?</p>
@@ -2591,7 +2614,7 @@ function renderAutoBk(){const row=$('#autoBkRow'),inf=$('#autoBkInfo');if(!row)r
   if($('#abNow'))$('#abNow').onclick=async()=>{if(await autoBackupWrite(true))toast('💾 Backup-Datei aktualisiert',1800);else toast('Keine Freigabe für die Datei')};
   if($('#abOff'))$('#abOff').onclick=async()=>{AB.h=null;AB.ok=false;try{await idbTx('kv','readwrite',t=>t.objectStore('kv').delete('bkHandle'))}catch(e){}renderAutoBk()}}
 // Komplett-Reset löscht auch Spiegel und Zwischenstand
-{const rb=$('#resetBtn');if(rb){const o=rb.onclick;rb.addEventListener('click',()=>{setTimeout(()=>{const y=$('#rsYes');if(y)y.addEventListener('click',()=>{if(DB.db)idbTx('kv','readwrite',t=>{const s=t.objectStore('kv');s.delete('state');s.delete('live')}).catch(()=>{})})},0)})}}
+{const rb=$('#resetBtn');if(rb){const o=rb.onclick;rb.addEventListener('click',()=>{setTimeout(()=>{const y=$('#rsYes');if(y)y.addEventListener('click',()=>{if(DB.db)idbTx('kv','readwrite',t=>{const s=t.objectStore('kv');s.delete('state');s.delete('live');s.delete('wklive')}).catch(()=>{})})},0)})}}
 
 /* ================= Zonentraining ================= */
 const ZT={Z1:{p:.50,lo:0,hi:.55,n:'Zone 1 · Erholung'},Z2:{p:.68,lo:.56,hi:.75,n:'Zone 2 · Grundlage'},Z3:{p:.83,lo:.76,hi:.90,n:'Zone 3 · Tempo'}};
