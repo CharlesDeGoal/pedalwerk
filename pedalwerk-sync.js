@@ -71,10 +71,19 @@
     const meta = JSON.parse(r.headers.get('Dropbox-API-Result') || '{}');
     return { text: await r.text(), rev: meta.rev };
   }
-  async function upload(path, text) {
-    const r = await call(`${CONTENT}/files/upload`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', 'Dropbox-API-Arg': asciiJson({ path, mode: 'overwrite', mute: true }) }, body: new TextEncoder().encode(text) });
+  // mode: 'overwrite' (Standard), 'add' (nur wenn es die Datei noch nicht gibt) oder { '.tag': 'update', update: rev }
+  // (nur wenn die Datei noch diesen Stand hat). Bei einem Konflikt kommt null zurück statt eines Fehlers.
+  async function upload(path, text, mode = 'overwrite') {
+    const r = await call(`${CONTENT}/files/upload`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', 'Dropbox-API-Arg': asciiJson({ path, mode, mute: true }) }, body: new TextEncoder().encode(text) });
+    if (r.status === 409) { const t = await r.text(); if (/conflict/.test(t)) return null; throw new Error('Upload 409: ' + t.slice(0, 120)); }
     if (!r.ok) throw new Error('Upload ' + r.status);
     return (await r.json()).rev;
+  }
+  // höchstens n Aufgaben gleichzeitig
+  async function pool(items, n, fn) {
+    let i = 0;
+    const run = async () => { while (i < items.length) await fn(items[i++]); };
+    await Promise.all(Array.from({ length: Math.min(n, items.length) }, run));
   }
   async function listAll(path) {
     let j = await rpc('files/list_folder', { path }); if (j._notFound) return [];
@@ -165,30 +174,37 @@
     const want = new Set([...S.log, ...(S.walks || [])].map(l => sfile(l.id).slice(D_STREAMS.length + 1)));
     const have = new Set(Object.keys(STREAMS).map(id => sfile(id).slice(D_STREAMS.length + 1)));
     let got = 0;
-    for (const n of names) {
-      if (!want.has(n) || have.has(n)) continue;
-      const d = await download(`${D_STREAMS}/${n}`); if (!d) continue;
+    // bis zu 4 Dateien gleichzeitig laden (beim ersten Abgleich eines neuen Geräts viel schneller)
+    await pool(names.filter(n => want.has(n) && !have.has(n)), 4, async n => {
+      const d = await download(`${D_STREAMS}/${n}`); if (!d) return;
       try { const o = JSON.parse(d.text); if (o && o.id && o.st) { pulling = true; try { putStream(o.id, o.st); } finally { pulling = false; } got++; } } catch (e) { }
-    }
+    });
     if (changed) { pulling = true; try { save(); saveRoutes(); } finally { pulling = false; } trackDeletes(); }
     if (changed || got) { try { const fi = document.getElementById('ftpIn'); if (fi) fi.value = S.ftp; renderAll(); const vw = document.getElementById('v-walk'); if (vw && vw.classList.contains('on') && typeof renderWalk === 'function') renderWalk(); } catch (e) { } }
     return { changed, got, remoteNames: names, missing: !!meta._notFound };
   }
   // pre: Ergebnis eines gerade gelaufenen pull() – dann wird nicht ein zweites Mal abgefragt
   async function push(pre) {
-    const r = pre || await pull(false);
+    let r = pre || await pull(false);
     if (dirty() || r.missing) {
-      const at = C.chg = C.chg || 0;
-      S.savedAt = S.savedAt || Date.now();
-      C.rev = await upload(F_STATE, stateJson()); C.done = at;
+      // Nur hochladen, wenn die Datei in der Dropbox noch den zuletzt geholten Stand hat. War ein anderes
+      // Gerät schneller, erst dessen Stand holen und zusammenführen – so geht keine Änderung verloren.
+      for (let i = 0; ; i++) {
+        const at = C.chg = C.chg || 0;
+        S.savedAt = S.savedAt || Date.now();
+        const mode = r.missing ? 'add' : C.rev ? { '.tag': 'update', update: C.rev } : 'overwrite';
+        const rev = await upload(F_STATE, stateJson(), mode);
+        if (rev) { C.rev = rev; C.done = at; break; }
+        if (i >= 2) throw new Error('Die Dropbox-Datei wurde gerade mehrfach von einem anderen Gerät geändert – nächster Versuch später');
+        r = await pull(false);
+      }
     }
     C.last = Date.now(); keep();
     // fehlende Sekundendaten hochladen, gelöschte entfernen
     const names = new Set(r.remoteNames);
-    for (const id of Object.keys(STREAMS)) {
-      const n = sfile(id).slice(D_STREAMS.length + 1);
-      if (!names.has(n) && (S.log.some(l => l.id === id) || (S.walks || []).some(w => w.id === id))) { await upload(sfile(id), JSON.stringify({ id, st: STREAMS[id] })); names.add(n); }
-    }
+    const used = new Set([...S.log, ...(S.walks || [])].map(l => l.id));
+    const miss = Object.keys(STREAMS).filter(id => used.has(id) && !names.has(sfile(id).slice(D_STREAMS.length + 1)));
+    await pool(miss, 4, async id => { await upload(sfile(id), JSON.stringify({ id, st: STREAMS[id] })); names.add(sfile(id).slice(D_STREAMS.length + 1)); });
     const t = S.tomb || {};
     for (const k of Object.keys(t)) if (k.startsWith('log:') || k.startsWith('walks:')) {
       const n = sfile(k.slice(k.indexOf(':') + 1)).slice(D_STREAMS.length + 1);
