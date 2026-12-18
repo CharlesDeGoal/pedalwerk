@@ -13,6 +13,9 @@
   let C = {}; try { C = JSON.parse(localStorage.getItem(LS) || '{}') || {}; } catch (e) { }
   const keep = () => { try { localStorage.setItem(LS, JSON.stringify(C)); } catch (e) { } };
   const connected = () => !!(C.refresh && APP_KEY);
+  // Änderungszähler: daten.json wird nur hochgeladen, wenn sich hier seit dem letzten Upload etwas geändert hat
+  const dirty = () => C.chg == null || C.chg !== C.done;
+  const bump = () => { C.chg = (C.chg || 0) + 1; keep(); };
   let ready = false, busy = Promise.resolve(), pushTimer = null, pulling = false, lastErr = null, prevIds = null;
 
   /* ---------- Hilfen ---------- */
@@ -134,7 +137,7 @@
     for (const k of ['wkPlan', 'birthYear', 'sex']) if (S[k] == null && o[k] != null) S[k] = o[k];
     const own = [walkMax0, o.wkMax].filter(v => v != null && v !== 13.5);
     if (own.length) S.wkMax = Math.min(...own);
-    if (setSig() !== was) S.setAt = Date.now();
+    if (setSig() !== was) { S.setAt = Date.now(); bump(); }
   }
   let walkMax0 = null;
   const setSig = () => JSON.stringify(SETK.map(k => S[k] ?? null));
@@ -169,14 +172,19 @@
     }
     if (changed) { pulling = true; try { save(); saveRoutes(); } finally { pulling = false; } trackDeletes(); }
     if (changed || got) { try { const fi = document.getElementById('ftpIn'); if (fi) fi.value = S.ftp; renderAll(); const vw = document.getElementById('v-walk'); if (vw && vw.classList.contains('on') && typeof renderWalk === 'function') renderWalk(); } catch (e) { } }
-    return { changed, got, remoteNames: names };
+    return { changed, got, remoteNames: names, missing: !!meta._notFound };
   }
-  async function push(remoteNames) {
-    await pull(false);
-    S.savedAt = S.savedAt || Date.now();
-    C.rev = await upload(F_STATE, stateJson()); C.last = Date.now(); keep();
+  // pre: Ergebnis eines gerade gelaufenen pull() – dann wird nicht ein zweites Mal abgefragt
+  async function push(pre) {
+    const r = pre || await pull(false);
+    if (dirty() || r.missing) {
+      const at = C.chg = C.chg || 0;
+      S.savedAt = S.savedAt || Date.now();
+      C.rev = await upload(F_STATE, stateJson()); C.done = at;
+    }
+    C.last = Date.now(); keep();
     // fehlende Sekundendaten hochladen, gelöschte entfernen
-    const names = new Set(remoteNames || await listAll(D_STREAMS));
+    const names = new Set(r.remoteNames);
     for (const id of Object.keys(STREAMS)) {
       const n = sfile(id).slice(D_STREAMS.length + 1);
       if (!names.has(n) && (S.log.some(l => l.id === id) || (S.walks || []).some(w => w.id === id))) { await upload(sfile(id), JSON.stringify({ id, st: STREAMS[id] })); names.add(n); }
@@ -191,7 +199,7 @@
     if (!connected()) return Promise.resolve();
     return serial(async () => {
       try {
-        if (full) { const r = await pull(false); await push(r.remoteNames); }
+        if (full) { const r = await pull(false); await push(r); }
         else await push();
         lastErr = null;
       } catch (e) { lastErr = String(e.message || e); console.warn('Dropbox', e); }
@@ -202,8 +210,8 @@
 
   /* ---------- Einhängen in die App ---------- */
   function hook() {
-    const _save = save; save = function () { if (!pulling) noteSettings(); _save(); if (!pulling) { trackDeletes(); schedule(); } };
-    const _sr = saveRoutes; saveRoutes = function () { _sr(); if (!pulling) { trackDeletes(); schedule(); } };
+    const _save = save; save = function () { if (!pulling) noteSettings(); _save(); if (!pulling) { bump(); trackDeletes(); schedule(); } };
+    const _sr = saveRoutes; saveRoutes = function () { _sr(); if (!pulling) { bump(); trackDeletes(); schedule(); } };
     const _put = putStream; putStream = function (id, st) {
       _put(id, st);
       if (!pulling && connected()) serial(() => upload(sfile(id), JSON.stringify({ id, st })).catch(e => console.warn('Dropbox', e)));

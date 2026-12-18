@@ -283,8 +283,12 @@
   window.PW_DOWNLOAD = async function (name, data) {
     const safe = String(name).replace(/[^A-Za-z0-9 ._()-]/g, '_');
     try {
-      const bytes = data instanceof Blob ? new Uint8Array(await data.arrayBuffer()) : typeof data === 'string' ? new TextEncoder().encode(data) : new Uint8Array(data);
-      await inv('write_bytes', { rel: `${EXDIR}/${safe}`, data: Array.from(bytes) });
+      // Text (z. B. das Backup) direkt als Text übergeben – als Zahlenliste wäre es bei großen Backups sehr langsam
+      if (typeof data === 'string') await inv('write_text', { rel: `${EXDIR}/${safe}`, data });
+      else {
+        const bytes = data instanceof Blob ? new Uint8Array(await data.arrayBuffer()) : new Uint8Array(data);
+        await inv('write_bytes', { rel: `${EXDIR}/${safe}`, data: Array.from(bytes) });
+      }
       toast(`💾 Gespeichert in Dokumente/Pedalwerk/${EXDIR}`, 3000);
       inv('reveal', { rel: `${EXDIR}/${safe}` }).catch(() => { });
     } catch (e) { toast('Speichern fehlgeschlagen: ' + e); }
