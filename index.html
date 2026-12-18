@@ -364,6 +364,7 @@ h2,h3,.logo{letter-spacing:-.02em}h2{font-size:24px}h3{font-size:17px;font-weigh
     <button data-v="route">Routen</button>
     <button data-v="fit">Fitness</button>
     <button data-v="walk">Laufband</button>
+    <button data-v="kraft">Kraft</button>
   </nav>
 </header>
 
@@ -470,6 +471,10 @@ h2,h3,.logo{letter-spacing:-.02em}h2{font-size:24px}h3{font-size:17px;font-weigh
   <section class="view" id="v-walk">
     <h2>Laufband</h2>
     <div id="walkBody"></div>
+  </section>
+  <section class="view" id="v-kraft">
+    <h2>Kraft</h2>
+    <div id="krBody"></div>
   </section>
 </main>
 
@@ -766,7 +771,7 @@ function parseErg(txt,fname){
 const safeName=s=>String(s).replace(/[^\w\-äöüÄÖÜß ]+/g,'').trim().replace(/\s+/g,'_')||'workout';
 
 /* ================= Navigation & Header ================= */
-$('#nav').onclick=e=>{const b=e.target.closest('button');if(!b)return;$$('#nav button').forEach(x=>x.classList.toggle('on',x===b));$$('.view').forEach(v=>v.classList.toggle('on',v.id==='v-'+b.dataset.v));window.scrollTo(0,0);if(b.dataset.v==='fit')renderFitness();if(b.dataset.v==='walk')renderWalk()};
+$('#nav').onclick=e=>{const b=e.target.closest('button');if(!b)return;$$('#nav button').forEach(x=>x.classList.toggle('on',x===b));$$('.view').forEach(v=>v.classList.toggle('on',v.id==='v-'+b.dataset.v));window.scrollTo(0,0);if(b.dataset.v==='fit')renderFitness();if(b.dataset.v==='walk')renderWalk();if(b.dataset.v==='kraft'&&window.KR)KR.render()};
 function go(v){$(`#nav button[data-v="${v}"]`).click()}
 const ftpIn=$('#ftpIn');ftpIn.value=S.ftp;
 ftpIn.onchange=()=>{const v=+ftpIn.value;if(v>=80&&v<=600){setFtp(v);toast(`FTP: ${v} W`)}else ftpIn.value=S.ftp};
@@ -2217,22 +2222,24 @@ function runTips(){
   else o.push(['🏃','Für die Auswertung der Intensität brauche ich mindestens eine Stunde Laufen (ab 6,5 km/h) in den letzten 4 Wochen.']);
   const km=(a,z)=>WKL().filter(w=>w.avgV>=6.5&&w.date>now-a*D&&w.date<=now-z*D).reduce((s,w)=>s+w.dist,0)/1000,k1=km(14,0),k0=km(28,14);
   if(k0>=5&&k1>k0*1.3)o.push(['⚠️',`Deine Laufstrecke ist in 2 Wochen um <b>${Math.round((k1/k0-1)*100)} %</b> gestiegen (${de(k0,1)} → ${de(k1,1)} km). Bei Laufanfängern ging mehr als 30 % in 2 Wochen mit mehr Überlastungsverletzungen einher – lieber etwas langsamer steigern.`]);
-  const kr=g.kraft!=null?g.kraft:H.kraft!=null?H.kraft*4:null,src=g.kraft!=null?' (laut Garmin)':'';
+  // Kraft: Einheiten aus dem Kraft-Bereich zählen vor; falls Garmin mehr gezählt hat (z. B. Kraft woanders), gilt Garmin
+  const kp=window.KR&&KR.has()?KR.count(28):null,kg=g.kraft!=null?g.kraft:null;
+  const kr=kp!=null&&(kg==null||kp>=kg)?kp:kg!=null?kg:H.kraft!=null?H.kraft*4:null,src=kp!=null&&kr===kp?' (laut Kraft-Bereich)':kg!=null?' (laut Garmin)':'',srcO=g.out!=null?' (laut Garmin)':'';
   o.push(kr==null?['🏋️','Machst du Krafttraining? Trag unten ein, wie oft – dann passe ich den Hinweis an.']
     :kr<8?['🏋️',`${kr?`${kr} Krafteinheit${kr===1?'':'en'} in 4 Wochen${src}`:`Keine Krafteinheit in 4 Wochen${src}`} – <b>2 × pro Woche Kraft</b> lohnt sich: schwere Grundübungen (Kniebeugen, Kreuzheben, Ausfallschritte, Wadenheben) und Sprünge (Seilspringen, Sprunglauf, Hocksprünge). Mehrere Meta-Analysen zeigen, dass Läufer danach <b>ökonomischer laufen</b> – bei gleichem Tempo brauchen sie weniger Sauerstoff. Am besten an lockeren Tagen, nicht am Tag vor Intervallen.`]
     :['✔',`${kr} Krafteinheiten in 4 Wochen${src} – genau richtig, dranbleiben.`]);
   const ou=g.out!=null?g.out:H.out!=null?H.out*4:null,slow=R.length&&Math.max(...R.map(w=>w.avgV))<10.5;
   const inc=`Auf dem Band entspricht <b>1 % Steigung</b> am ehesten dem Aufwand draußen auf flacher Straße (gemessen bei 10,5–18 km/h${slow?'; bei deinem langsameren Tempo ist der Unterschied kleiner, weil der Luftwiderstand fehlt':''}).`;
   o.push(ou==null?['🌳',`Läufst du auch draußen? Trag es unten ein. ${inc}`]
-    :ou<4?['🌳',`${ou?`${ou} Lauf${ou===1?'':'e'} draußen in 4 Wochen${src}`:`Kein Lauf draußen in 4 Wochen${src}`} – <b>einmal pro Woche draußen</b> trainiert, was das Band nicht kann: wechselnden Untergrund, Kurven, Wind und bergab. Gerade vor einem Wettkampf wichtig. ${inc}`]
-    :['✔',`${ou} Läufe draußen in 4 Wochen${src} – gute Mischung mit dem Band. ${inc}`]);
+    :ou<4?['🌳',`${ou?`${ou} Lauf${ou===1?'':'e'} draußen in 4 Wochen${srcO}`:`Kein Lauf draußen in 4 Wochen${srcO}`} – <b>einmal pro Woche draußen</b> trainiert, was das Band nicht kann: wechselnden Untergrund, Kurven, Wind und bergab. Gerade vor einem Wettkampf wichtig. ${inc}`]
+    :['✔',`${ou} Läufe draußen in 4 Wochen${srcO} – gute Mischung mit dem Band. ${inc}`]);
   return o}
 function runTipsPanel(){
   const g=S.garRun||{},H=S.runHab||{},sel=(id,v,n)=>`<select class="f" id="${id}" style="width:auto">${['–',...Array.from({length:n+1},(_,i)=>i)].map(x=>`<option value="${x}"${String(v??'–')===String(x)?' selected':''}>${x==='–'?'?':x+' × pro Woche'}</option>`).join('')}</select>`;
-  const man=g.kraft==null||g.out==null;
+  const kAuto=g.kraft!=null||(window.KR&&KR.has()),man=!kAuto||g.out==null;
   return`<div class="panel"><h3>Vorschläge fürs Lauftraining</h3>
    <ul style="margin:0 0 8px;padding-left:0;list-style:none;line-height:1.55;font-size:14.5px">${runTips().map(([i,t])=>`<li style="display:flex;gap:8px;margin-bottom:8px"><span>${i}</span><span>${t}</span></li>`).join('')}</ul>
-   ${man?`<div class="row" style="gap:8px;flex-wrap:wrap;align-items:center;font-size:13.5px">${g.kraft==null?`<span>Kraft</span>${sel('rhK',H.kraft,4)}`:''}${g.out==null?`<span>Läufe draußen</span>${sel('rhO',H.out,5)}`:''}<span class="mut" style="font-size:12px">(mit Garmin am Mac wird das automatisch gezählt)</span></div>`:''}
+   ${man?`<div class="row" style="gap:8px;flex-wrap:wrap;align-items:center;font-size:13.5px">${!kAuto?`<span>Kraft</span>${sel('rhK',H.kraft,4)}`:''}${g.out==null?`<span>Läufe draußen</span>${sel('rhO',H.out,5)}`:''}<span class="mut" style="font-size:12px">(${!kAuto?'Krafteinheiten im Bereich „Kraft“ werden automatisch gezählt, ':''}mit Garmin am Mac ebenso)</span></div>`:''}
    <details style="margin-top:8px"><summary class="mut" style="font-size:13px">Quellen</summary><ul class="mut" style="font-size:12px;line-height:1.5;padding-left:18px;margin:6px 0 0">
     <li>Lauf-VO2max: Daniels &amp; Gilbert (1979), Oxygen Power; Daniels' Running Formula.</li>
     <li>Vergleichswerte: Kaminsky et al. (2022), Updated Reference Standards for Cardiorespiratory Fitness (FRIEND-Register), Mayo Clinic Proceedings – Laufbandtests mit Atemgasmessung.</li>
@@ -2563,7 +2570,9 @@ $('#restoreIn').onchange=async()=>{const f=$('#restoreIn').files[0];$('#restoreI
   // Laufband: Einheiten, eigene Intervalle und Lauf-Einstellungen gingen beim Einspielen bisher verloren
   {const wids=new Set(WKL().map(w=>w.id));(d.walks||[]).forEach(w=>{if(w&&w.id&&isFinite(w.date)&&!wids.has(w.id))WKL().push(w)});
    const pids=new Set((S.wkPlans||[]).map(w=>w.id));S.wkPlans=(S.wkPlans||[]).concat((d.wkPlans||[]).filter(w=>w&&w.id&&!pids.has(w.id)));
-   ['birthYear','sex','run10k','runLv','wkMax','wkHr','wkPlan','walkRoute','garRun','runHab','stPace','stNight','stSound'].forEach(k=>{if(d[k]!=null)S[k]=d[k]})}
+   ['birthYear','sex','run10k','runLv','wkMax','wkHr','wkPlan','walkRoute','garRun','runHab','stPace','stNight','stSound'].forEach(k=>{if(d[k]!=null)S[k]=d[k]});
+   const kids=new Set((S.kraft||[]).map(k=>k.id));S.kraft=(S.kraft||[]).concat((d.kraft||[]).filter(k=>k&&k.id&&Array.isArray(k.rows)&&!kids.has(k.id)));
+   if(d.kSwaps)S.kSwaps=Object.assign({},d.kSwaps,S.kSwaps||{})}
   const rids=new Set(ROUTES.map(r=>r.id));(d.routes||[]).forEach(r=>{if(!rids.has(r.id))ROUTES.push(r)});saveRoutes();
   if(d.streams)Object.entries(d.streams).forEach(([k,v])=>putStream(k,v));save();ftpIn.value=S.ftp;renderAll();toast('Backup eingespielt ✔')}catch(e){toast('Keine gültige Backup-Datei')}};
 $('#resetBtn').onclick=()=>{openGen(`<h3>Wirklich alles löschen?</h3><p class="mut">Eigene Workouts, Routen, Logbuch, Plan – alles weg.</p><div class="row"><button class="btn pri" id="rsYes" style="background:var(--bad);border-color:var(--bad)">Ja, löschen</button><button class="btn" onclick="closeGen()">Abbrechen</button></div>`);
@@ -2688,6 +2697,9 @@ save=function(){S.savedAt=Date.now();_saveLS();if(DB.db){try{const snap=JSON.par
 function mergeState(o){if(!o||typeof o!=='object')return 0;let added=0;
   const lids=new Set(S.log.map(l=>l.id));(o.walks||[]).forEach(w=>{if(w&&w.id&&isFinite(w.date)&&!WKL().some(x=>x.id===w.id))WKL().push(w)});(o.log||[]).forEach(l=>{if(l&&!lids.has(l.id)&&isFinite(l.date)&&isFinite(l.dur)){S.log.push(l);added++}});
   const cids=new Set(S.custom.map(w=>w.id));(o.custom||[]).forEach(w=>{if(w&&!cids.has(w.id))S.custom.push(w)});
+  // Krafteinheiten: neue übernehmen; eine später nachgetragene Anstrengung (Foster) kommt auch an
+  {const km=new Map((S.kraft||[]).map(k=>[k.id,k]));(o.kraft||[]).forEach(k=>{if(!k||!k.id||!Array.isArray(k.rows))return;const m=km.get(k.id);
+    if(!m)(S.kraft||(S.kraft=[])).push(k);else if(k.rpe!=null&&(m.rpe!==k.rpe||m.dur!==k.dur)&&(o.savedAt||0)>(S.savedAt||0)){m.rpe=k.rpe;m.dur=k.dur}else if(m.rpe==null&&k.rpe!=null){m.rpe=k.rpe;m.dur=k.dur}})}
   Object.entries(o.plan||{}).forEach(([k,v])=>{if(v&&!S.plan[k])S.plan[k]=v});
   const fd=new Set(S.ftpHist.map(f=>f.date));(o.ftpHist||[]).forEach(f=>{if(f&&!fd.has(f.date))S.ftpHist.push(f)});S.ftpHist.sort((a,b)=>a.date-b.date);
   if((o.savedAt||0)>(S.savedAt||0)){for(const k of ['ftp','weight','goal','vgear','gear','gen','lastBackup','clickMap'])if(o[k]!=null)S[k]=o[k]}
@@ -2893,5 +2905,6 @@ $('#mkSeg').onclick=e=>{const b=e.target.closest('[data-mk]');if(!b)return;$$('#
 function renderAll(){renderDev();renderLib();renderRoutes();qInfo();renderProgress();if($('#v-fit').classList.contains('on'))renderFitness()}
 loadDB().then(()=>window.PW_AFTERLOAD&&PW_AFTERLOAD()).catch(e=>console.warn(e)).then(()=>window.PW_SYNC&&PW_SYNC()).catch(e=>console.warn('Dropbox',e)).finally(()=>{renderAll();if(!window.PW_NATIVE)setTimeout(backupReminder,1500)});
 </script>
+<script src="pedalwerk-kraft.js"></script>
 </body>
 </html>

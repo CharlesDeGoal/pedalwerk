@@ -93,10 +93,10 @@
   }
 
   /* ---------- Gelöschtes merken, damit es nicht von anderen Geräten zurückkommt ---------- */
-  const idsNow = () => ({ log: new Set(S.log.map(x => x.id)), custom: new Set(S.custom.map(x => x.id)), routes: new Set(ROUTES.map(x => x.id)), walks: new Set((S.walks || []).map(x => x.id)), wkPlans: new Set((S.wkPlans || []).map(x => x.id)) });
+  const idsNow = () => ({ log: new Set(S.log.map(x => x.id)), custom: new Set(S.custom.map(x => x.id)), routes: new Set(ROUTES.map(x => x.id)), walks: new Set((S.walks || []).map(x => x.id)), wkPlans: new Set((S.wkPlans || []).map(x => x.id)), kraft: new Set((S.kraft || []).map(x => x.id)) });
   function trackDeletes() {
     const now = idsNow(); S.tomb = S.tomb || {};
-    if (prevIds) for (const k of ['log', 'custom', 'routes', 'walks', 'wkPlans']) {
+    if (prevIds) for (const k of ['log', 'custom', 'routes', 'walks', 'wkPlans', 'kraft']) { if (!prevIds[k]) continue;
       prevIds[k].forEach(id => { if (!now[k].has(id)) S.tomb[k + ':' + id] = Date.now(); });
       now[k].forEach(id => { delete S.tomb[k + ':' + id]; });
     }
@@ -106,14 +106,14 @@
   function applyTombs() {
     const t = S.tomb || {}; let n = 0;
     const f = (arr, k) => arr.filter(x => { const gone = t[k + ':' + x.id]; if (gone) n++; return !gone; });
-    S.log = f(S.log, 'log'); S.custom = f(S.custom, 'custom'); ROUTES = f(ROUTES, 'routes'); S.walks = f(S.walks || [], 'walks'); S.wkPlans = f(S.wkPlans || [], 'wkPlans');
+    S.log = f(S.log, 'log'); S.custom = f(S.custom, 'custom'); ROUTES = f(ROUTES, 'routes'); S.walks = f(S.walks || [], 'walks'); S.wkPlans = f(S.wkPlans || [], 'wkPlans'); if (S.kraft) S.kraft = f(S.kraft, 'kraft');
     return n;
   }
 
   /* ---------- Zusammenführen ---------- */
   function mergeRemote(o) {
     let changed = 0;
-    const before = JSON.stringify([S.log.length, S.custom.length, S.ftp, S.weight, Object.keys(S.plan).length, ROUTES.length, (S.walks || []).length, S.wkPlans || [], (S.garRun || {}).at || 0, setSig()]);
+    const before = JSON.stringify([S.log.length, S.custom.length, S.ftp, S.weight, Object.keys(S.plan).length, ROUTES.length, (S.walks || []).length, S.wkPlans || [], (S.garRun || {}).at || 0, setSig(), (S.kraft || []).map(k => k.id + ':' + (k.rpe ?? '') + ':' + (k.dur ?? '')).join()]);
     const newer = (o.savedAt || 0) > (S.savedAt || 0);
     walkMax0 = S.wkMax;
     const mine = Object.fromEntries(SETK.map(k => [k, S[k]]));
@@ -135,10 +135,10 @@
     }
     if (Array.isArray(o.routes)) { const ids = new Set(ROUTES.map(r => r.id)); o.routes.forEach(r => { if (r && r.id && !ids.has(r.id)) ROUTES.push(r); }); }
     applyTombs();
-    const after = JSON.stringify([S.log.length, S.custom.length, S.ftp, S.weight, Object.keys(S.plan).length, ROUTES.length, (S.walks || []).length, S.wkPlans || [], (S.garRun || {}).at || 0, setSig()]);
+    const after = JSON.stringify([S.log.length, S.custom.length, S.ftp, S.weight, Object.keys(S.plan).length, ROUTES.length, (S.walks || []).length, S.wkPlans || [], (S.garRun || {}).at || 0, setSig(), (S.kraft || []).map(k => k.id + ':' + (k.rpe ?? '') + ':' + (k.dur ?? '')).join()]);
     return changed || before !== after || newer;
   }
-  const SETK = ['ftp', 'weight', 'goal', 'vgear', 'gear', 'gen', 'clickMap', 'zone', 'month', 'voice', 'speedSrc', 'road', 'cDur', 'dem3d', 'wkMax', 'wkPlan', 'birthYear', 'sex', 'runLv', 'run10k', 'wkHr', 'runHab', 'stPace', 'stNight', 'stSound'];
+  const SETK = ['ftp', 'weight', 'goal', 'vgear', 'gear', 'gen', 'clickMap', 'zone', 'month', 'voice', 'speedSrc', 'road', 'cDur', 'dem3d', 'wkMax', 'wkPlan', 'birthYear', 'sex', 'runLv', 'run10k', 'wkHr', 'runHab', 'stPace', 'stNight', 'stSound', 'kSwaps'];
   // Einmalig pro Gerät: Laufband-Einstellungen wurden früher nicht abgeglichen. Lücken füllen;
   // beim Höchsttempo schlägt ein selbst gesetzter Wert den Standard (13,5), sonst gilt der niedrigere.
   function firstWalkMerge(o) {

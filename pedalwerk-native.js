@@ -296,5 +296,7 @@
       inv('reveal', { rel: `${EXDIR}/${safe}` }).catch(() => { });
     } catch (e) { toast('Speichern fehlgeschlagen: ' + e); }
   };
+  // Still in den Export-Ordner schreiben, ohne Finder und Meldung (z. B. die Kraft-CSV für Shiny nach jeder Einheit)
+  window.PW_WRITE_QUIET = (name, text) => inv('write_text', { rel: `${EXDIR}/${String(name).replace(/[^A-Za-z0-9 ._()-]/g, '_')}`, data: text }).catch(e => console.warn(e));
   window.PW_REVEAL = () => inv('reveal', { rel: '' });
 })();
