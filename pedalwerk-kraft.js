@@ -2,71 +2,189 @@
 // ===== Pedalwerk · Kraft =====
 // Übernommen aus der Hantelbank-App (07_Hantelbank): Übungsbibliothek, Pläne A/B, freies Training, Supersätze,
 // EMOM/AMRAP, Pausenuhr, Gewichtsvorschläge, Verlauf, Auswertung und CSV-Export für die Shiny-App.
-// Neu: Belastung nach Foster (Session-RPE): Anstrengung der ganzen Einheit auf der CR-10-Skala × Dauer in Minuten
+// Belastung nach Foster (Session-RPE): Anstrengung der ganzen Einheit auf der CR-10-Skala × Dauer in Minuten
 // = Belastung in Einheiten (AU). Foster et al. 2001, J Strength Cond Res 15:109–115; Übersicht: Haddad et al. 2017,
 // Front Neurosci 11:612. Monotonie = Mittel der Tagesbelastung ÷ Standardabweichung (7 Tage), Beanspruchung = Wochenlast × Monotonie.
 // Die Kraft-Belastung wird bewusst nicht mit Rad und Laufband (TSS) verrechnet.
-// Daten: Einheiten in S.kraft (wie Logbuch: Backup und Dropbox-Abgleich), getauschte Übungen in S.kSwaps,
+// Erweiterung: eigene Übungen (S.kEx), eigene Trainings mit Planeditor (S.kPlans), Gerätefilter (S.kGear),
+// größere Bibliothek und Bewegungsanimationen (pedalwerk-kraft-anim.js).
+// Daten: Einheiten in S.kraft (Backup und Dropbox-Abgleich), getauschte Übungen in S.kSwaps,
 // das laufende Training nur auf diesem Gerät (localStorage), damit es nicht zwischen Geräten hin- und herspringt.
 (function () {
   /* ================= Übungsbibliothek ================= */
-  const GRP = { BV: 'Beine vorn', BH: 'Beine hinten/Po', WA: 'Waden', BR: 'Brust', RU: 'Rücken', SC: 'Schultern', AR: 'Arme', RM: 'Rumpf', GK: 'Ganzkörper' };
-  const PATL = { knie: 'Beine (Knie-dominant)', huefte: 'Hüfte / Gesäß', push: 'Drücken', pull: 'Rudern / Ziehen', schulter: 'Schulter / Nacken', arme: 'Arme', core: 'Rumpf', waden: 'Waden', kondi: 'Kondition' };
+  const GRP = { BV: 'Beine vorn', BH: 'Beine hinten/Po', WA: 'Waden', BR: 'Brust', RU: 'Rücken', SC: 'Schultern', AR: 'Arme', RM: 'Rumpf', GK: 'Ganzkörper', MO: 'Mobilität' };
+  const PATL = { knie: 'Beine (Knie-dominant)', huefte: 'Hüfte / Gesäß', push: 'Drücken', pull: 'Rudern / Ziehen', schulter: 'Schulter / Nacken', arme: 'Arme', core: 'Rumpf', waden: 'Waden', kondi: 'Kondition', mobil: 'Mobilität / Dehnen' };
   const LIB = [];
-  function E(id, name, g, pat, equip, type, o = {}) { LIB.push({ id, name, g, pat, equip, type, side: !!o.side, step: o.step || 2, loaded: !!o.loaded, cue: o.cue || '', w0: o.w0 || '' }); }
-  E('goblet_squat', 'Goblet Squat', 'BV', 'knie', 'KH / Kettlebell', 'wr', { cue: 'Hantel vor der Brust, Fersen bleiben unten' });
-  E('bulgarian_split', 'Bulgarian Split Squat', 'BV', 'knie', 'KH + Bank', 'wr', { side: 1, cue: 'Hinterer Fuß auf der Bank, gerade nach unten' });
-  E('lunge_back', 'Ausfallschritt rückwärts', 'BV', 'knie', 'KH', 'wr', { side: 1, cue: 'Großer Schritt zurück, vordere Ferse drückt' });
-  E('split_squat', 'Split Squat (statisch)', 'BV', 'knie', 'KH', 'wr', { side: 1, cue: 'Wie Ausfallschritt, aber Füße bleiben stehen' });
-  E('step_up', 'Step-up auf die Bank', 'BV', 'knie', 'KH + Bank', 'wr', { side: 1, cue: 'Mit dem oberen Bein hochdrücken, Bank stabil' });
-  E('lateral_lunge', 'Seitlicher Ausfallschritt', 'BV', 'knie', 'KH', 'wr', { side: 1, cue: 'Hüfte nach hinten, Standbein bleibt gebeugt' });
-  E('sumo_goblet', 'Sumo-Goblet-Squat', 'BV', 'knie', 'KH / Kettlebell', 'wr', { cue: 'Breiter Stand, Fußspitzen nach außen' });
-  E('pistol_bench', 'Einbeinige Kniebeuge zur Bank', 'BV', 'knie', 'Bank', 'reps', { side: 1, cue: 'Auf die Bank setzen, ohne Schwung aufstehen' });
-  E('rdl', 'Rumänisches Kreuzheben', 'BH', 'huefte', 'Langhantel', 'wr', { step: 2.5, cue: 'Hüfte nach hinten, Rücken gerade, Stange am Bein' });
-  E('rdl_single', 'Einbeiniges Rumänisches Kreuzheben', 'BH', 'huefte', 'KH', 'wr', { side: 1, cue: 'Hüfte nach hinten, Becken bleibt gerade' });
-  E('deadlift', 'Kreuzheben', 'BH', 'huefte', 'Langhantel', 'wr', { step: 2.5, cue: 'Spannung aufbauen, Rücken neutral, aus den Beinen drücken' });
-  E('hip_thrust', 'Hip Thrust', 'BH', 'huefte', 'Langhantel + Bank', 'wr', { step: 2.5, cue: 'Kinn zur Brust, oben Po anspannen' });
-  E('hip_thrust_single', 'Einbeiniger Hip Thrust', 'BH', 'huefte', 'Bank', 'wr', { side: 1, cue: 'Becken waagerecht halten' });
-  E('glute_bridge', 'Glute Bridge', 'BH', 'huefte', 'Körpergewicht / KH', 'wr', { cue: 'Rücken am Boden, Hüfte hoch, oben anspannen' });
-  E('kb_swing', 'Kettlebell-Swing', 'BH', 'huefte', 'Kettlebell', 'wr', { step: 4, w0: 12, cue: 'Kraft aus der Hüfte, nur bis Brusthöhe' });
-  E('kb_swing_1', 'Einarmiger Kettlebell-Swing', 'BH', 'huefte', 'Kettlebell', 'wr', { side: 1, step: 4, cue: 'Schulter bleibt stabil, nur bis Brusthöhe' });
-  E('calf_raise', 'Wadenheben einbeinig', 'WA', 'waden', 'KH', 'wr', { side: 1, cue: 'Ganz hoch, unten dehnen, an der Wand festhalten' });
-  E('bench_db', 'Kurzhantel-Bankdrücken', 'BR', 'push', 'KH + Bank', 'wr', { cue: 'Schulterblätter zusammen, Ellbogen ca. 45°' });
-  E('incline_db', 'Schrägbankdrücken', 'BR', 'push', 'KH + Bank', 'wr', { cue: 'Lehne ca. 30°, senkrecht nach oben' });
-  E('floor_press', 'Bodendrücken (Floor Press)', 'BR', 'push', 'KH', 'wr', { cue: 'Ellbogen berühren kurz den Boden' });
-  E('bench_bb', 'Langhantel-Bankdrücken', 'BR', 'push', 'Langhantel + Bank', 'wr', { step: 2.5, cue: 'Nur mit Safety-Ständern oder Spotter' });
-  E('fly_db', 'Fliegende liegend', 'BR', 'push', 'KH + Bank', 'wr', { step: 1, cue: 'Ellbogen leicht gebeugt, Bogen bis auf Brusthöhe' });
-  E('pushup', 'Liegestütz', 'BR', 'push', 'Körpergewicht', 'reps', { cue: 'Körper als Brett, Ellbogen ca. 45°' });
-  E('pushup_feet', 'Liegestütz, Füße erhöht', 'BR', 'push', 'Körpergewicht + Bank', 'reps', { cue: 'Füße auf der Bank, Körper bleibt gerade' });
-  E('pushup_narrow', 'Enge Liegestütz', 'AR', 'push', 'Körpergewicht', 'reps', { cue: 'Hände unter der Brust, Ellbogen am Körper' });
-  E('row_1arm', 'Einarmiges Rudern', 'RU', 'pull', 'KH + Bank', 'wr', { side: 1, cue: 'Rücken flach, Ellbogen zur Hüfte' });
-  E('row_bb', 'Langhantel-Rudern vorgebeugt', 'RU', 'pull', 'Langhantel', 'wr', { step: 2.5, cue: 'Oberkörper still, Stange zum Bauchnabel' });
-  E('row_chest', 'Brustgestütztes Rudern', 'RU', 'pull', 'KH + Schrägbank', 'wr', { cue: 'Brust auf der Lehne, Schulterblätter zusammen' });
-  E('pullover', 'Kurzhantel-Pullover', 'RU', 'pull', 'KH + Bank', 'wr', { cue: 'Arme fast gestreckt, Bogen hinter den Kopf' });
-  E('superman', 'Superman (Rückenstrecker)', 'RU', 'pull', 'Körpergewicht', 'reps', { cue: 'Arme und Beine kontrolliert heben, kurz halten' });
-  E('reverse_fly', 'Reverse Fly (vorgebeugt)', 'SC', 'schulter', 'KH', 'wr', { step: 1, cue: 'Hintere Schulter, Arme seitlich anheben' });
-  E('lateral_raise', 'Seitheben', 'SC', 'schulter', 'KH', 'wr', { step: 1, cue: 'Nur bis Schulterhöhe, kein Schwung' });
-  E('front_raise', 'Frontheben (bis Schulterhöhe)', 'SC', 'schulter', 'KH', 'wr', { step: 1, cue: 'Nur bis Schulterhöhe' });
-  E('shrug', 'Schulterzucken', 'SC', 'schulter', 'KH / Langhantel', 'wr', { cue: 'Schultern gerade hoch, oben kurz halten' });
-  E('curl_db', 'Bizeps-Curl', 'AR', 'arme', 'KH', 'wr', { cue: 'Ellbogen am Körper, ohne Schwung' });
-  E('hammer_curl', 'Hammer-Curl', 'AR', 'arme', 'KH', 'wr', { cue: 'Daumen zeigen nach oben' });
-  E('curl_bb', 'Langhantel-Curl', 'AR', 'arme', 'Langhantel', 'wr', { step: 2.5, cue: 'Ellbogen am Körper, Oberkörper still' });
-  E('tri_ext', 'Trizepsdrücken liegend', 'AR', 'arme', 'KH + Bank', 'wr', { cue: 'Oberarme senkrecht, nur Unterarme bewegen' });
-  E('kickback', 'Trizeps-Kickback', 'AR', 'arme', 'KH', 'wr', { step: 1, cue: 'Oberarm parallel zum Körper, Arm strecken' });
-  E('dips_bench', 'Dips an der Bank', 'AR', 'arme', 'Bank', 'reps', { cue: 'Rücken nah an der Bank, nicht zu tief' });
-  E('dead_bug', 'Dead Bug', 'RM', 'core', 'Körpergewicht', 'reps', { side: 1, cue: 'Unterer Rücken bleibt am Boden' });
-  E('side_plank', 'Seitstütz', 'RM', 'core', 'Körpergewicht', 'hold', { side: 1, cue: 'Gerade Linie, Ellbogen unter der Schulter' });
-  E('plank', 'Unterarmstütz (Plank)', 'RM', 'core', 'Körpergewicht', 'hold', { cue: 'Bauch und Po fest, kein Hohlkreuz' });
-  E('bird_dog', 'Bird Dog', 'RM', 'core', 'Körpergewicht', 'reps', { side: 1, cue: 'Rücken ruhig, Arm und Gegenbein strecken' });
-  E('hollow', 'Hollow Hold', 'RM', 'core', 'Körpergewicht', 'hold', { cue: 'Unterer Rücken am Boden, Beine so tief wie möglich' });
-  E('leg_raise', 'Beinheben liegend', 'RM', 'core', 'Körpergewicht', 'reps', { cue: 'Rücken am Boden, Beine langsam senken' });
-  E('bicycle', 'Bicycle Crunch', 'RM', 'core', 'Körpergewicht', 'reps', { cue: 'Langsam, Ellbogen zum Gegenknie' });
-  E('russian_twist', 'Russian Twist', 'RM', 'core', 'Kettlebell / KH', 'wr', { cue: 'Oberkörper leicht zurück, Rumpf dreht' });
-  E('suitcase', 'Suitcase Hold', 'RM', 'core', 'KH / Kettlebell', 'hold', { side: 1, loaded: 1, w0: 15, cue: 'Schultern gleich hoch, nicht zur Seite ziehen lassen' });
-  E('kb_clean', 'Kettlebell Clean', 'GK', 'kondi', 'Kettlebell', 'wr', { side: 1, step: 4, cue: 'Kettlebell eng am Körper in die Rack-Position' });
-  E('burpee', 'Burpee (ohne Sprung)', 'GK', 'kondi', 'Körpergewicht', 'reps', { cue: 'Ohne Sprung nach oben, Decke beachten' });
-  E('mountain_climber', 'Mountain Climber', 'GK', 'kondi', 'Körpergewicht', 'reps', { cue: 'Hüfte tief, schnell und kontrolliert' });
-  const EX = Object.fromEntries(LIB.map(e => [e.id, e]));
+  // a: Animation (Vorlage aus pedalwerk-kraft-anim.js), tl: Gerät in der Animation (db/kb/bb, mit 1 = nur eine Hand)
+  function E(id, name, g, pat, equip, type, o = {}) { LIB.push({ id, name, g, pat, equip, type, side: !!o.side, step: o.step || 2, loaded: !!o.loaded, cue: o.cue || '', w0: o.w0 || '', anim: o.a || '', tool: o.tl }); }
+  // --- Beine vorn
+  E('goblet_squat', 'Goblet Squat', 'BV', 'knie', 'KH / Kettlebell', 'wr', { a: 'squat', cue: 'Hantel vor der Brust, Fersen bleiben unten' });
+  E('bulgarian_split', 'Bulgarian Split Squat', 'BV', 'knie', 'KH + Bank', 'wr', { side: 1, a: 'bulgarian', cue: 'Hinterer Fuß auf der Bank, gerade nach unten' });
+  E('lunge_back', 'Ausfallschritt rückwärts', 'BV', 'knie', 'KH', 'wr', { side: 1, a: 'lunge', cue: 'Großer Schritt zurück, vordere Ferse drückt' });
+  E('split_squat', 'Split Squat (statisch)', 'BV', 'knie', 'KH', 'wr', { side: 1, a: 'split', cue: 'Wie Ausfallschritt, aber Füße bleiben stehen' });
+  E('step_up', 'Step-up auf die Bank', 'BV', 'knie', 'KH + Bank', 'wr', { side: 1, a: 'stepup', cue: 'Mit dem oberen Bein hochdrücken, Bank stabil' });
+  E('lateral_lunge', 'Seitlicher Ausfallschritt', 'BV', 'knie', 'KH', 'wr', { side: 1, a: 'latlunge', cue: 'Hüfte nach hinten, Standbein bleibt gebeugt' });
+  E('sumo_goblet', 'Sumo-Goblet-Squat', 'BV', 'knie', 'KH / Kettlebell', 'wr', { a: 'squat', cue: 'Breiter Stand, Fußspitzen nach außen' });
+  E('pistol_bench', 'Einbeinige Kniebeuge zur Bank', 'BV', 'knie', 'Bank', 'reps', { side: 1, a: 'squat', cue: 'Auf die Bank setzen, ohne Schwung aufstehen' });
+  E('bw_squat', 'Kniebeuge ohne Gewicht', 'BV', 'knie', 'Körpergewicht', 'reps', { a: 'squat', cue: 'Arme nach vorn, Knie zeigen über die Fußspitzen' });
+  E('squat_db', 'Kniebeuge mit Kurzhanteln', 'BV', 'knie', 'KH', 'wr', { a: 'squath', cue: 'Hanteln seitlich, Brust aufrecht' });
+  E('squat_bb', 'Langhantel-Kniebeuge', 'BV', 'knie', 'Langhantel + Ständer', 'wr', { step: 2.5, a: 'squatbb', cue: 'Nur mit Safety-Ständern, Stange auf dem oberen Rücken' });
+  E('front_squat_kb', 'Kettlebell-Frontkniebeuge', 'BV', 'knie', 'Kettlebell', 'wr', { step: 4, a: 'squat', cue: 'Kettlebell in Rack-Position, Ellbogen unten' });
+  E('wall_sit', 'Wandsitzen', 'BV', 'knie', 'Körpergewicht', 'hold', { a: 'wallsit', cue: 'Oberschenkel waagerecht, Rücken an der Wand' });
+  E('lunge_front', 'Ausfallschritt vorwärts', 'BV', 'knie', 'KH', 'wr', { side: 1, a: 'lunge', cue: 'Oberkörper aufrecht, hinteres Knie Richtung Boden' });
+  E('lunge_walk', 'Ausfallschritte gehend', 'BV', 'knie', 'KH', 'wr', { side: 1, a: 'lunge', cue: 'Schritt für Schritt nach vorn, Knie über dem Fuß' });
+  E('curtsy', 'Knicks-Ausfallschritt (Curtsy Lunge)', 'BV', 'knie', 'KH', 'wr', { side: 1, a: 'lunge', cue: 'Hinteres Bein diagonal hinter das vordere setzen' });
+  E('cossack', 'Cossack Squat', 'BV', 'knie', 'Körpergewicht', 'reps', { side: 1, a: 'latlunge', cue: 'Weiter Stand, langsam zur Seite absenken, anderes Bein gestreckt' });
+  // --- Beine hinten / Po
+  E('rdl', 'Rumänisches Kreuzheben', 'BH', 'huefte', 'Langhantel', 'wr', { step: 2.5, a: 'hinge', cue: 'Hüfte nach hinten, Rücken gerade, Stange am Bein' });
+  E('rdl_db', 'Rumänisches Kreuzheben mit Kurzhanteln', 'BH', 'huefte', 'KH', 'wr', { a: 'hinge', tl: 'db', cue: 'Hanteln nah am Bein, Rücken gerade' });
+  E('rdl_single', 'Einbeiniges Rumänisches Kreuzheben', 'BH', 'huefte', 'KH', 'wr', { side: 1, a: 'hinge', tl: 'db1', cue: 'Hüfte nach hinten, Becken bleibt gerade' });
+  E('deadlift', 'Kreuzheben', 'BH', 'huefte', 'Langhantel', 'wr', { step: 2.5, a: 'deadlift', cue: 'Spannung aufbauen, Rücken neutral, aus den Beinen drücken' });
+  E('kb_deadlift', 'Kettlebell-Kreuzheben', 'BH', 'huefte', 'Kettlebell', 'wr', { step: 4, a: 'deadlift', cue: 'Kettlebell zwischen den Füßen, Rücken gerade' });
+  E('sumo_dl', 'Sumo-Kreuzheben mit Kettlebell', 'BH', 'huefte', 'Kettlebell', 'wr', { step: 4, a: 'deadlift', cue: 'Breiter Stand, Knie nach außen' });
+  E('good_morning', 'Good Morning', 'BH', 'huefte', 'Langhantel', 'wr', { step: 2.5, a: 'goodmorning', cue: 'Leichtes Gewicht, Stange im Nacken, Hüfte nach hinten' });
+  E('hip_thrust', 'Hip Thrust', 'BH', 'huefte', 'Langhantel + Bank', 'wr', { step: 2.5, a: 'thrust', cue: 'Kinn zur Brust, oben Po anspannen' });
+  E('hip_thrust_single', 'Einbeiniger Hip Thrust', 'BH', 'huefte', 'Bank', 'wr', { side: 1, a: 'thrust', tl: '', cue: 'Becken waagerecht halten' });
+  E('glute_bridge', 'Glute Bridge', 'BH', 'huefte', 'Körpergewicht / KH', 'wr', { a: 'bridge', cue: 'Rücken am Boden, Hüfte hoch, oben anspannen' });
+  E('single_bridge', 'Einbeinige Glute Bridge', 'BH', 'huefte', 'Körpergewicht', 'reps', { side: 1, a: 'bridge', cue: 'Ein Bein gestreckt in der Luft, Becken bleibt gerade' });
+  E('frog_pump', 'Frog Pumps', 'BH', 'huefte', 'Körpergewicht', 'reps', { a: 'bridge', cue: 'Fußsohlen zusammen, Knie nach außen, schnell hoch und runter' });
+  E('ham_walkout', 'Beinbeuger-Walkout', 'BH', 'huefte', 'Körpergewicht', 'reps', { a: 'bridge', cue: 'Aus der Brücke mit kleinen Schritten nach vorn und zurück' });
+  E('nordic', 'Nordic Curl (Beinbeuger)', 'BH', 'huefte', 'Fußhalter', 'reps', { a: 'nordic', cue: 'Füße fixieren, so langsam wie möglich nach vorn absenken, mit den Händen abfangen' });
+  E('quad_kick', 'Kickback im Vierfüßlerstand', 'BH', 'huefte', 'Körpergewicht', 'reps', { side: 1, a: 'quadkick', cue: 'Ferse Richtung Decke, kein Hohlkreuz' });
+  E('pull_through', 'Band Pull-Through', 'BH', 'huefte', 'Band', 'reps', { a: 'hinge', tl: '', cue: 'Band hinter dir befestigt, aus der Hüfte nach vorn strecken' });
+  E('clamshell', 'Clamshell mit Band', 'BH', 'huefte', 'Band', 'reps', { side: 1, cue: 'Seitlage, Füße zusammen, oberes Knie öffnen' });
+  E('band_walk', 'Seitschritte mit Band', 'BH', 'huefte', 'Band', 'reps', { side: 1, a: 'bandwalk', cue: 'Band über den Knien, leicht in die Hocke, Knie nach außen' });
+  E('kb_swing', 'Kettlebell-Swing', 'BH', 'huefte', 'Kettlebell', 'wr', { step: 4, w0: 12, a: 'swing', cue: 'Kraft aus der Hüfte, nur bis Brusthöhe' });
+  E('kb_swing_1', 'Einarmiger Kettlebell-Swing', 'BH', 'huefte', 'Kettlebell', 'wr', { side: 1, step: 4, a: 'swing', tl: 'kb1', cue: 'Schulter bleibt stabil, nur bis Brusthöhe' });
+  // --- Waden
+  E('calf_raise', 'Wadenheben einbeinig', 'WA', 'waden', 'KH', 'wr', { side: 1, a: 'calf', tl: 'db1', cue: 'Ganz hoch, unten dehnen, an der Wand festhalten' });
+  E('calf_both', 'Wadenheben beidbeinig', 'WA', 'waden', 'KH', 'wr', { a: 'calf', cue: 'Langsam hoch und runter, oben kurz halten' });
+  E('calf_seated', 'Wadenheben sitzend', 'WA', 'waden', 'KH + Bank', 'wr', { cue: 'Hanteln auf den Knien, Fersen hoch' });
+  E('tibialis', 'Schienbeinheben an der Wand', 'WA', 'waden', 'Körpergewicht', 'reps', { cue: 'Rücken an der Wand, Fersen vorn, Fußspitzen hochziehen' });
+  // --- Brust
+  E('bench_db', 'Kurzhantel-Bankdrücken', 'BR', 'push', 'KH + Bank', 'wr', { a: 'bench', cue: 'Schulterblätter zusammen, Ellbogen ca. 45°' });
+  E('incline_db', 'Schrägbankdrücken', 'BR', 'push', 'KH + Bank', 'wr', { a: 'incline', cue: 'Lehne ca. 30°, senkrecht nach oben' });
+  E('floor_press', 'Bodendrücken (Floor Press)', 'BR', 'push', 'KH', 'wr', { a: 'floor', cue: 'Ellbogen berühren kurz den Boden' });
+  E('bench_bb', 'Langhantel-Bankdrücken', 'BR', 'push', 'Langhantel + Bank', 'wr', { step: 2.5, a: 'bench', cue: 'Nur mit Safety-Ständern oder Spotter' });
+  E('squeeze_press', 'Squeeze Press', 'BR', 'push', 'KH + Bank', 'wr', { a: 'bench', cue: 'Hanteln fest aneinanderdrücken, eng nach oben' });
+  E('fly_db', 'Fliegende liegend', 'BR', 'push', 'KH + Bank', 'wr', { step: 1, a: 'fly', cue: 'Ellbogen leicht gebeugt, Bogen bis auf Brusthöhe' });
+  E('pushup', 'Liegestütz', 'BR', 'push', 'Körpergewicht', 'reps', { a: 'pushup', cue: 'Körper als Brett, Ellbogen ca. 45°' });
+  E('pushup_knee', 'Liegestütz auf den Knien', 'BR', 'push', 'Körpergewicht', 'reps', { a: 'pushup', cue: 'Knie am Boden, Körper von Knie bis Kopf gerade' });
+  E('pushup_incline', 'Liegestütz mit Händen auf der Bank', 'BR', 'push', 'Bank', 'reps', { a: 'pushup', cue: 'Leichtere Variante, Körper bleibt gerade' });
+  E('pushup_feet', 'Liegestütz, Füße erhöht', 'BR', 'push', 'Körpergewicht + Bank', 'reps', { a: 'pushup', cue: 'Füße auf der Bank, Körper bleibt gerade' });
+  E('band_chest', 'Brustdrücken mit Band', 'BR', 'push', 'Band', 'reps', { a: 'bandpress', cue: 'Band hinter dir befestigt, Arme nach vorn strecken' });
+  // --- Rücken
+  E('row_1arm', 'Einarmiges Rudern', 'RU', 'pull', 'KH + Bank', 'wr', { side: 1, a: 'row1', tl: 'db1', cue: 'Rücken flach, Ellbogen zur Hüfte' });
+  E('row_db', 'Kurzhantel-Rudern vorgebeugt', 'RU', 'pull', 'KH', 'wr', { a: 'row', cue: 'Rücken gerade, beide Ellbogen nach hinten' });
+  E('row_bb', 'Langhantel-Rudern vorgebeugt', 'RU', 'pull', 'Langhantel', 'wr', { step: 2.5, a: 'row', cue: 'Oberkörper still, Stange zum Bauchnabel' });
+  E('kb_row', 'Kettlebell-Rudern', 'RU', 'pull', 'Kettlebell', 'wr', { side: 1, step: 4, a: 'row1', tl: 'kb1', cue: 'Andere Hand abstützen, Ellbogen nah am Körper' });
+  E('row_chest', 'Brustgestütztes Rudern', 'RU', 'pull', 'KH + Schrägbank', 'wr', { a: 'row', cue: 'Brust auf der Lehne, Schulterblätter zusammen' });
+  E('renegade', 'Renegade Row', 'RU', 'pull', 'KH', 'wr', { side: 1, a: 'renegade', tl: 'db1', cue: 'Liegestützposition, Hüfte ruhig, abwechselnd rudern' });
+  E('pullover', 'Kurzhantel-Pullover', 'RU', 'pull', 'KH + Bank', 'wr', { a: 'pullover', tl: 'db1', cue: 'Arme fast gestreckt, Bogen hinter den Kopf' });
+  E('pullup', 'Klimmzug', 'RU', 'pull', 'Klimmzugstange', 'reps', { a: 'pullup', cue: 'Aus dem Hang ohne Schwung bis Kinn über die Stange' });
+  E('chinup', 'Klimmzug im Untergriff', 'RU', 'pull', 'Klimmzugstange', 'reps', { a: 'pullup', cue: 'Handflächen zu dir, Schultern nach unten ziehen' });
+  E('neg_pullup', 'Negativ-Klimmzug', 'RU', 'pull', 'Klimmzugstange', 'reps', { a: 'pullup', cue: 'Oben starten (Hocker), 3–5 Sek. kontrolliert ablassen' });
+  E('inverted_row', 'Rudern unter Tisch oder Stange', 'RU', 'pull', 'Tisch / Stange', 'reps', { a: 'invrow', cue: 'Körper gerade, Brust zur Kante ziehen' });
+  E('band_row', 'Rudern mit Band', 'RU', 'pull', 'Band', 'reps', { a: 'bandrow', cue: 'Band auf Brusthöhe befestigt, Ellbogen nach hinten' });
+  E('band_pulldown', 'Latziehen mit Band', 'RU', 'pull', 'Band', 'reps', { a: 'pulldown', cue: 'Band oben befestigt, Ellbogen zur Hüfte ziehen' });
+  E('superman', 'Superman (Rückenstrecker)', 'RU', 'pull', 'Körpergewicht', 'reps', { a: 'superman', cue: 'Arme und Beine kontrolliert heben, kurz halten' });
+  E('yt_raise', 'Y-T-Heben bäuchlings', 'RU', 'pull', 'KH', 'wr', { step: 1, a: 'superman', tl: '', cue: 'Leichte Hanteln, Arme als Y und T anheben' });
+  // --- Schultern
+  E('reverse_fly', 'Reverse Fly (vorgebeugt)', 'SC', 'schulter', 'KH', 'wr', { step: 1, a: 'rfly', cue: 'Hintere Schulter, Arme seitlich anheben' });
+  E('lateral_raise', 'Seitheben', 'SC', 'schulter', 'KH', 'wr', { step: 1, a: 'lat', cue: 'Nur bis Schulterhöhe, kein Schwung' });
+  E('front_raise', 'Frontheben (bis Schulterhöhe)', 'SC', 'schulter', 'KH', 'wr', { step: 1, a: 'front', cue: 'Nur bis Schulterhöhe' });
+  E('shrug', 'Schulterzucken', 'SC', 'schulter', 'KH / Langhantel', 'wr', { a: 'shrug', cue: 'Schultern gerade hoch, oben kurz halten' });
+  E('ohp_db', 'Schulterdrücken mit Kurzhanteln', 'SC', 'schulter', 'KH', 'wr', { a: 'press', cue: 'Nur wenn Drücken über Kopf schmerzfrei ist; Rumpf fest' });
+  E('arnold', 'Arnold Press', 'SC', 'schulter', 'KH', 'wr', { a: 'press', cue: 'Handflächen vorn zu dir, beim Drücken nach außen drehen' });
+  E('ohp_bb', 'Langhantel-Schulterdrücken', 'SC', 'schulter', 'Langhantel', 'wr', { step: 2.5, a: 'press', cue: 'Nur wenn über Kopf schmerzfrei; Po und Bauch fest' });
+  E('band_pull_apart', 'Band Pull-Apart', 'SC', 'schulter', 'Band', 'reps', { a: 'pullapart', cue: 'Arme gestreckt, Band bis zur Brust auseinanderziehen' });
+  E('face_pull', 'Face Pull mit Band', 'SC', 'schulter', 'Band', 'reps', { a: 'facepull', cue: 'Zum Gesicht ziehen, Ellbogen hoch und weit' });
+  E('ext_rot', 'Außenrotation mit Band', 'SC', 'schulter', 'Band', 'reps', { side: 1, cue: 'Ellbogen am Körper, Unterarm nach außen drehen' });
+  E('kb_halo', 'Kettlebell-Halo', 'SC', 'schulter', 'Kettlebell', 'wr', { step: 4, cue: 'Kettlebell eng um den Kopf kreisen, Rumpf fest' });
+  // --- Arme
+  E('curl_db', 'Bizeps-Curl', 'AR', 'arme', 'KH', 'wr', { a: 'curl', cue: 'Ellbogen am Körper, ohne Schwung' });
+  E('hammer_curl', 'Hammer-Curl', 'AR', 'arme', 'KH', 'wr', { a: 'curl', cue: 'Daumen zeigen nach oben' });
+  E('curl_bb', 'Langhantel-Curl', 'AR', 'arme', 'Langhantel', 'wr', { step: 2.5, a: 'curl', cue: 'Ellbogen am Körper, Oberkörper still' });
+  E('conc_curl', 'Konzentrationscurl', 'AR', 'arme', 'KH + Bank', 'wr', { side: 1, a: 'curl', tl: 'db1', cue: 'Sitzend, Ellbogen am Oberschenkel abgestützt' });
+  E('zottman', 'Zottman-Curl', 'AR', 'arme', 'KH', 'wr', { a: 'curl', cue: 'Hoch im Untergriff, oben drehen, im Obergriff langsam runter' });
+  E('band_curl', 'Bizeps-Curl mit Band', 'AR', 'arme', 'Band', 'reps', { a: 'bandcurl', cue: 'Auf das Band stellen, Ellbogen am Körper' });
+  E('tri_ext', 'Trizepsdrücken liegend', 'AR', 'arme', 'KH + Bank', 'wr', { a: 'triext', cue: 'Oberarme senkrecht, nur Unterarme bewegen' });
+  E('skull_bb', 'French Press mit Lang- oder SZ-Hantel', 'AR', 'arme', 'Langhantel + Bank', 'wr', { step: 2.5, a: 'triext', cue: 'Oberarme still, Stange zur Stirn absenken' });
+  E('oh_tri', 'Trizepsdrücken über Kopf', 'AR', 'arme', 'KH', 'wr', { a: 'ohtri', tl: 'db1', cue: 'Eine Hantel mit beiden Händen, Ellbogen zeigen nach vorn oben' });
+  E('kickback', 'Trizeps-Kickback', 'AR', 'arme', 'KH', 'wr', { step: 1, a: 'kickback', cue: 'Oberarm parallel zum Körper, Arm strecken' });
+  E('close_bench', 'Enges Kurzhantel-Bankdrücken', 'AR', 'arme', 'KH + Bank', 'wr', { a: 'bench', cue: 'Hanteln eng, Ellbogen am Körper' });
+  E('dips_bench', 'Dips an der Bank', 'AR', 'arme', 'Bank', 'reps', { a: 'dips', cue: 'Rücken nah an der Bank, nicht zu tief' });
+  E('pushup_narrow', 'Enge Liegestütz', 'AR', 'push', 'Körpergewicht', 'reps', { a: 'pushup', cue: 'Hände unter der Brust, Ellbogen am Körper' });
+  // --- Rumpf
+  E('dead_bug', 'Dead Bug', 'RM', 'core', 'Körpergewicht', 'reps', { side: 1, a: 'deadbug', cue: 'Unterer Rücken bleibt am Boden' });
+  E('side_plank', 'Seitstütz', 'RM', 'core', 'Körpergewicht', 'hold', { side: 1, a: 'sideplank', cue: 'Gerade Linie, Ellbogen unter der Schulter' });
+  E('copenhagen', 'Copenhagen-Seitstütz', 'RM', 'core', 'Bank', 'hold', { side: 1, a: 'sideplank', cue: 'Oberes Bein auf der Bank, Hüfte hoch – für Fortgeschrittene' });
+  E('plank', 'Unterarmstütz (Plank)', 'RM', 'core', 'Körpergewicht', 'hold', { a: 'plank', cue: 'Bauch und Po fest, kein Hohlkreuz' });
+  E('shoulder_tap', 'Plank mit Schulter-Tippen', 'RM', 'core', 'Körpergewicht', 'reps', { a: 'renegade', tl: '', cue: 'Hüfte ruhig halten, abwechselnd zur Gegenschulter tippen' });
+  E('bear_hold', 'Bärenstand (Bear Hold)', 'RM', 'core', 'Körpergewicht', 'hold', { a: 'bear', cue: 'Vierfüßlerstand, Knie zwei Fingerbreit über dem Boden' });
+  E('bird_dog', 'Bird Dog', 'RM', 'core', 'Körpergewicht', 'reps', { side: 1, a: 'birddog', cue: 'Rücken ruhig, Arm und Gegenbein strecken' });
+  E('hollow', 'Hollow Hold', 'RM', 'core', 'Körpergewicht', 'hold', { a: 'hollow', cue: 'Unterer Rücken am Boden, Beine so tief wie möglich' });
+  E('leg_raise', 'Beinheben liegend', 'RM', 'core', 'Körpergewicht', 'reps', { a: 'legraise', cue: 'Rücken am Boden, Beine langsam senken' });
+  E('reverse_crunch', 'Reverse Crunch', 'RM', 'core', 'Körpergewicht', 'reps', { a: 'revcrunch', cue: 'Becken einrollen, Knie zur Brust, langsam zurück' });
+  E('crunch', 'Crunch', 'RM', 'core', 'Körpergewicht', 'reps', { a: 'crunch', cue: 'Schulterblätter vom Boden lösen, Nacken locker' });
+  E('bicycle', 'Bicycle Crunch', 'RM', 'core', 'Körpergewicht', 'reps', { a: 'crunch', cue: 'Langsam, Ellbogen zum Gegenknie' });
+  E('v_up', 'V-up', 'RM', 'core', 'Körpergewicht', 'reps', { a: 'vup', cue: 'Arme und Beine gleichzeitig heben, oben treffen' });
+  E('russian_twist', 'Russian Twist', 'RM', 'core', 'Kettlebell / KH', 'wr', { a: 'twist', tl: 'kb1', cue: 'Oberkörper leicht zurück, Rumpf dreht' });
+  E('ab_rollout', 'Ab-Rollout', 'RM', 'core', 'Bauchrad / Langhantel', 'reps', { a: 'rollout', tl: 'bb', cue: 'Kniend nach vorn rollen, nur so weit, wie der Rücken gerade bleibt' });
+  E('pallof', 'Pallof Press mit Band', 'RM', 'core', 'Band', 'reps', { side: 1, a: 'pallof', cue: 'Band seitlich, gegen den Zug gerade nach vorn drücken' });
+  E('woodchop', 'Holzhacker diagonal', 'RM', 'core', 'KH', 'wr', { side: 1, a: 'woodchop', tl: 'db1', cue: 'Von oben seitlich diagonal nach unten, Rumpf dreht mit' });
+  E('suitcase', 'Suitcase Hold', 'RM', 'core', 'KH / Kettlebell', 'hold', { side: 1, loaded: 1, w0: 15, a: 'farmer', tl: 'kb1', cue: 'Schultern gleich hoch, nicht zur Seite ziehen lassen' });
+  // --- Ganzkörper / Kondition
+  E('farmer', 'Farmer’s Walk (Tragen)', 'GK', 'kondi', 'KH / Kettlebell', 'hold', { loaded: 1, w0: 20, a: 'farmer', tl: 'kb', cue: 'Aufrecht gehen, Schultern nach hinten unten' });
+  E('kb_clean', 'Kettlebell Clean', 'GK', 'kondi', 'Kettlebell', 'wr', { side: 1, step: 4, a: 'clean', tl: 'kb1', cue: 'Kettlebell eng am Körper in die Rack-Position' });
+  E('kb_snatch', 'Kettlebell-Snatch', 'GK', 'kondi', 'Kettlebell', 'wr', { side: 1, step: 4, a: 'snatch', tl: 'kb1', cue: 'Aus dem Swing in einem Zug über Kopf, Arm gestreckt' });
+  E('getup', 'Turkish Get-up', 'GK', 'kondi', 'Kettlebell', 'wr', { side: 1, step: 4, a: 'getup', tl: 'kb1', cue: 'Leicht beginnen, Blick zur Kettlebell, jeden Schritt kontrolliert' });
+  E('thruster', 'Thruster (Kniebeuge + Drücken)', 'GK', 'kondi', 'KH', 'wr', { a: 'thruster', cue: 'Aus der tiefen Kniebeuge direkt über Kopf drücken' });
+  E('burpee', 'Burpee (ohne Sprung)', 'GK', 'kondi', 'Körpergewicht', 'reps', { a: 'burpee', cue: 'Ohne Sprung nach oben, Decke beachten' });
+  E('mountain_climber', 'Mountain Climber', 'GK', 'kondi', 'Körpergewicht', 'reps', { a: 'climber', cue: 'Hüfte tief, schnell und kontrolliert' });
+  E('jump_squat', 'Hocksprung', 'GK', 'kondi', 'Körpergewicht', 'reps', { a: 'jumpsquat', cue: 'Weich landen, Knie über den Füßen' });
+  E('jumping_jack', 'Hampelmann', 'GK', 'kondi', 'Körpergewicht', 'reps', { a: 'jack', cue: 'Locker auf den Fußballen' });
+  E('skater', 'Skater-Sprünge', 'GK', 'kondi', 'Körpergewicht', 'reps', { a: 'skater', cue: 'Seitlich springen, auf einem Bein abfangen' });
+  E('rope', 'Seilspringen', 'GK', 'kondi', 'Springseil', 'hold', { a: 'rope', cue: 'Kleine Sprünge auf den Fußballen, Handgelenke drehen' });
+  // --- Mobilität
+  E('cat_cow', 'Katze-Kuh', 'MO', 'mobil', 'Körpergewicht', 'reps', { a: 'cat', cue: 'Im Vierfüßlerstand Rücken abwechselnd rund und lang machen' });
+  E('wgs', 'World’s Greatest Stretch', 'MO', 'mobil', 'Körpergewicht', 'reps', { side: 1, a: 'hipflex', cue: 'Ausfallschritt, Ellbogen zum Fuß, dann Arm zur Decke drehen' });
+  E('hip_flexor', 'Hüftbeuger-Dehnung im Halbknien', 'MO', 'mobil', 'Körpergewicht', 'hold', { side: 1, a: 'hipflex', cue: 'Po anspannen, Hüfte sanft nach vorn schieben' });
+  E('ham_stretch', 'Beinrückseite dehnen (sitzend)', 'MO', 'mobil', 'Körpergewicht', 'hold', { a: 'fold', cue: 'Rücken lang, aus der Hüfte nach vorn' });
+  E('child', 'Kindhaltung', 'MO', 'mobil', 'Körpergewicht', 'hold', { a: 'child', cue: 'Auf die Fersen sitzen, Arme weit nach vorn, ruhig atmen' });
+  E('calf_stretch', 'Waden dehnen an der Wand', 'MO', 'mobil', 'Körpergewicht', 'hold', { side: 1, a: 'calfstretch', cue: 'Hintere Ferse am Boden, Bein gestreckt' });
+  E('t_rot', 'Brustwirbel-Rotation im Vierfüßlerstand', 'MO', 'mobil', 'Körpergewicht', 'reps', { side: 1, cue: 'Hand hinter den Kopf, Ellbogen zur Decke aufdrehen' });
+  E('pigeon', 'Taube (Gesäß-Dehnung)', 'MO', 'mobil', 'Körpergewicht', 'hold', { side: 1, cue: 'Vorderes Bein gebeugt quer, Hüfte sinkt Richtung Boden' });
+  E('chest_stretch', 'Brust dehnen am Türrahmen', 'MO', 'mobil', 'Körpergewicht', 'hold', { side: 1, cue: 'Unterarm am Rahmen, Oberkörper sanft wegdrehen' });
+  E('hip_9090', 'Hüftrotation 90/90', 'MO', 'mobil', 'Körpergewicht', 'reps', { cue: 'Sitzend, beide Knie 90°, Beine von Seite zu Seite kippen' });
+  const BASE = Object.fromEntries(LIB.map(e => [e.id, e]));
+
+  // Übungen: eingebaute und eigene. Unbekannte (z. B. gelöschte eigene) bekommen einen Platzhalter, damit nichts abstürzt.
+  const OWN = () => (S.kEx || (S.kEx = []));
+  const exAll = () => LIB.concat(OWN());
+  const known = id => !!(BASE[id] || OWN().some(x => x.id === id));
+  const GHOST = {};
+  function ghost(id) {
+    if (!GHOST[id]) { let name = id; for (const s of (S.kraft || [])) { const r = s.rows.find(r => r.uebung_id === id); if (r) { name = r.uebung; break; } }
+      GHOST[id] = { id, name, g: 'GK', pat: 'kondi', equip: '', type: 'wr', side: false, step: 2, cue: '', w0: '', anim: '', gone: true }; }
+    return GHOST[id];
+  }
+  const EX = new Proxy({}, { get: (_, id) => typeof id !== 'string' ? undefined : BASE[id] || OWN().find(x => x.id === id) || ghost(id) });
+  const animOf = e => e && e.anim && window.KRANIM && KRANIM.has(e.anim) ? e.anim : '';
+  function toolOf(e) {
+    if (e.tool != null) return e.tool;
+    const q = (e.equip || '').split(/[+/]/)[0].trim();
+    return /^Langhantel/i.test(q) ? 'bb' : /^Kettlebell/i.test(q) ? 'kb' : /^KH|^Kurzhantel/i.test(q) ? 'db' : '';
+  }
+
+  /* ================= Geräte ================= */
+  const GEAR = [['KH', 'Kurzhanteln', /^KH|Kurzhantel/i], ['LH', 'Langhantel', /Langhantel|SZ/i], ['KB', 'Kettlebell', /Kettlebell/i], ['BANK', 'Bank', /Bank/i],
+    ['BAND', 'Widerstandsband', /Band(?!rad)/i], ['STANGE', 'Klimmzugstange', /Klimmzugstange/i], ['ROLLE', 'Bauchrad', /Bauchrad/i], ['FH', 'Fußhalter', /Fußhalter/i], ['SEIL', 'Springseil', /Springseil/i], ['STAND', 'Langhantel-Ständer', /Ständer/i]];
+  const myGear = () => S.kGear || [];
+  function canDo(e) {
+    const G = myGear(); if (!G.length) return true;
+    return (e.equip || '').split('+').every(part => part.split('/').some(alt => { const g = GEAR.find(x => x[2].test(alt.trim())); return !g || G.includes(g[0]); }));
+  }
 
   /* ================= Pläne ================= */
   const WARM = '2 Runden: 10 Goblet Squats (leicht), 10 Hüftbeugen ohne Gewicht, 10 Liegestütz, 10 Swings mit 8 kg';
@@ -74,7 +192,7 @@
     A: { name: 'Einheit A', sub: 'Beine · Rücken · Brust · Kondition', warm: WARM, blocks: [
       { id: 'a1', title: 'Block 1 · Supersatz', kind: 'superset', rounds: 4, rest: 60, slots: [{ ex: 'bulgarian_split', target: '8–10 pro Bein', lo: 8, hi: 10 }, { ex: 'row_1arm', target: '10 pro Seite', lo: 10, hi: 10 }] },
       { id: 'a2', title: 'Block 2 · Supersatz', kind: 'superset', rounds: 4, rest: 60, slots: [{ ex: 'rdl', target: '10 (3 Sek. absenken)', lo: 10, hi: 10 }, { ex: 'bench_db', target: '10–12', lo: 10, hi: 12 }] },
-      { id: 'a3', title: 'Block 3 · EMOM 10 Min', kind: 'emom', minutes: 10, slots: [{ ex: 'kb_swing', per: 15, parity: 'odd', w: 12 }, { ex: 'pushup', per: 10, parity: 'even' }] },
+      { id: 'a3', title: 'Block 3 · EMOM 10 Min', kind: 'emom', minutes: 10, slots: [{ ex: 'kb_swing', per: 15, w: 12 }, { ex: 'pushup', per: 10 }] },
       { id: 'a4', title: 'Abschluss', kind: 'superset', rounds: 2, rest: 30, slots: [{ ex: 'dead_bug', target: '8 pro Seite', lo: 8, hi: 8 }, { ex: 'side_plank', target: '30 Sek. pro Seite', secs: 30 }] }] },
     B: { name: 'Einheit B', sub: 'Beine · Gesäß · Schulter-schonend drücken · Kondition', warm: WARM, blocks: [
       { id: 'b1', title: 'Block 1 · Supersatz', kind: 'superset', rounds: 4, rest: 60, slots: [{ ex: 'goblet_squat', target: '12–15 (3 Sek. absenken)', lo: 12, hi: 15 }, { ex: 'row_bb', target: '10', lo: 10, hi: 10 }] },
@@ -82,6 +200,17 @@
       { id: 'b3', title: 'Block 3 · AMRAP 10 Min', kind: 'amrap', minutes: 10, slots: [{ ex: 'kb_swing', per: 10, w: 12 }, { ex: 'lunge_back', per: 6 }, { ex: 'pushup', per: 8 }] },
       { id: 'b4', title: 'Abschluss', kind: 'superset', rounds: 2, rest: 30, slots: [{ ex: 'suitcase', target: '30–45 Sek. pro Seite', secs: 30 }, { ex: 'pullover', target: '12', lo: 12, hi: 12 }] }] }
   };
+  const MYPL = () => (S.kPlans || (S.kPlans = []));
+  const planOf = k => PLANS[k] || MYPL().find(p => p.id === k) || null;
+  const KINDS = [['superset', 'Sätze / Supersatz'], ['emom', 'EMOM (jede Minute)'], ['amrap', 'AMRAP (Runden auf Zeit)']];
+  function autoTitle(b, i) { return `Block ${i + 1} · ` + (b.kind === 'emom' ? `EMOM ${b.minutes || 10} Min` : b.kind === 'amrap' ? `AMRAP ${b.minutes || 10} Min` : (b.slots.length > 1 ? 'Supersatz' : 'Sätze')); }
+  function tgt(sl) { const ex = EX[sl.ex], ps = ex.side ? ' pro Seite' : ''; if (ex.type === 'hold') return (sl.secs || 30) + ' Sek.' + ps; const lo = sl.lo || 10, hi = sl.hi || lo; return (lo === hi ? lo : lo + '–' + hi) + ps; }
+  function normSlot(s, kind) {
+    const ex = EX[s.ex];
+    if (kind === 'superset') { if (ex.type === 'hold') { if (!s.secs) s.secs = 30; } else { if (!s.lo) s.lo = ex.type === 'wr' ? 8 : 10; if (!s.hi || s.hi < s.lo) s.hi = ex.type === 'wr' ? Math.max(12, s.lo) : s.lo; } }
+    else if (!s.per) s.per = ex.type === 'hold' ? 30 : 10;
+    return s;
+  }
   // modifizierte CR-10-Skala nach Foster (deutsche Anker)
   const CR10 = [[0, 'Ruhe'], [1, 'sehr, sehr leicht'], [2, 'leicht'], [3, 'mittel'], [4, 'etwas schwer'], [5, 'schwer'], [6, ''], [7, 'sehr schwer'], [8, ''], [9, ''], [10, 'maximal']];
 
@@ -90,6 +219,7 @@
   const today = () => isoDate();
   const fmt = (n, d = 1) => (n == null || n === '' || isNaN(n)) ? '–' : (+n).toLocaleString('de-DE', { maximumFractionDigits: d });
   const num = v => { if (v === '' || v == null) return null; const x = parseFloat(String(v).replace(',', '.')); return isNaN(x) ? null : x; };
+  const int = (v, lo, hi, d) => { const x = num(v); return x == null ? d : Math.min(hi, Math.max(lo, Math.round(x))); };
   const e1rm = (w, r) => (w > 0 && r > 0 && r <= 12) ? w * (1 + r / 30) : null;
   const mmss = s => { s = Math.max(0, Math.ceil(s)); return Math.floor(s / 60) + ':' + pad(s % 60); };
   function weekStart(ds) { const d = new Date(ds + 'T12:00:00'); d.setDate(d.getDate() - (d.getDay() + 6) % 7); return isoDate(d.getTime()); }
@@ -97,8 +227,10 @@
   const dateDE = ds => new Date(ds + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' });
   const SES = () => (S.kraft || (S.kraft = []));
   const SW = () => (S.kSwaps || (S.kSwaps = {}));
-  const planName = p => PLANS[p] ? PLANS[p].name : p === 'Frei' ? 'Freies Training' : p;
+  const sesName = s => s.plan === 'Frei' ? 'Freies Training' : (planOf(s.plan) || {}).name || s.pname || s.plan;
   const loadOf = s => s.rpe != null && s.dur ? s.rpe * s.dur : null;
+  const thumb = (e, big) => { const a = animOf(e); return a ? `<div class="kr-anim${big ? ' big' : ''}" data-anim="${a}" data-tool="${toolOf(e)}"${big ? '' : ` data-kr="libinfo" data-id="${e.id}" title="Ausführung ansehen"`}></div>` : ''; };
+  const anims = root => { if (window.KRANIM && root) KRANIM.scan(root); };
 
   /* ================= Speicher ================= */
   const DKEY = 'pedalwerk_kraft_draft';
@@ -118,7 +250,7 @@
     if (ex.type === 'wr') {
       const ws = rows.map(r => r.gewicht_kg).filter(x => x != null);
       if (ws.length) { const top = Math.max(...ws); out.w = top; const at = rows.filter(r => r.gewicht_kg === top);
-        if (slot.hi && at.length >= 2 && at.every(r => (r.wdh || 0) >= slot.hi)) { out.w = Math.round((top + ex.step) * 100) / 100; out.up = true; } }
+        if (slot.hi && at.length >= 2 && at.every(r => (r.wdh || 0) >= slot.hi)) { out.w = Math.round((top + (+ex.step || 2)) * 100) / 100; out.up = true; } }
       out.lastTxt = rows.map(r => (r.gewicht_kg != null ? fmt(r.gewicht_kg) + ' kg × ' : '') + (r.wdh ?? '–')).join(' · ');
     } else if (ex.type === 'reps') out.lastTxt = rows.map(r => r.wdh ?? '–').join(' · ') + ' Wdh';
     else { const ws = rows.map(r => r.gewicht_kg).filter(x => x != null); if (ws.length) out.w = Math.max(...ws); out.lastTxt = rows.map(r => (r.sek ?? '–') + ' s').join(' · '); }
@@ -132,29 +264,31 @@
     const ex = EX[slot.ex];
     return { w: sg.w === '' ? '' : String(sg.w).replace('.', ','), r: (sg.lastReps[r] != null ? String(sg.lastReps[r]) : (slot.lo != null ? String(slot.lo) : '')), s: (ex.type === 'hold' ? String(sg.lastSecs[r] != null ? sg.lastSecs[r] : (slot.secs || 30)) : '') };
   }
-  const makeSlots = (pk, b) => b.slots.map((s, i) => Object.assign({}, s, { ex: SW()[pk + ':' + b.id + ':' + i] || s.ex }));
+  const makeSlots = (pk, b) => b.slots.map((s, i) => { const o = Object.assign({}, s, { ex: SW()[pk + ':' + b.id + ':' + i] || s.ex }); if (o.ex !== s.ex) delete o.target; return o; });
   function newDraft(pk) {
-    const p = PLANS[pk], d = { id: uid(), plan: pk, start: Date.now(), date: today(), blocks: [] };
-    for (const b of p.blocks) {
-      const slots = makeSlots(pk, b), blk = { id: b.id, title: b.title, kind: b.kind, rest: b.rest || 0, minutes: b.minutes || 0, slots, timer: null };
-      if (b.kind === 'superset') { const sgs = slots.map(suggest); blk.rounds = Array.from({ length: b.rounds }, (_, r) => ({ done: false, vals: slots.map((s, i) => prefill(s, r, sgs[i])) })); }
-      else { blk.result = { n: 0, w: {} }; slots.forEach(s => { const sg = suggest(s); blk.result.w[s.ex] = sg.w === '' ? '' : String(sg.w).replace('.', ','); }); }
+    const p = planOf(pk), d = { id: uid(), plan: pk, pname: p.name, start: Date.now(), date: today(), blocks: [] };
+    p.blocks.forEach((b, i) => {
+      const slots = makeSlots(pk, b).map(s => { normSlot(s, b.kind); if (b.kind === 'superset' && !s.target) s.target = tgt(s); return s; });
+      const blk = { id: b.id, title: b.title || autoTitle(b, i), kind: b.kind, rest: b.rest || 0, minutes: b.minutes || 0, slots, timer: null };
+      if (b.kind === 'superset') { const sgs = slots.map(suggest); blk.rounds = Array.from({ length: b.rounds || 3 }, (_, r) => ({ done: false, vals: slots.map((s, i) => prefill(s, r, sgs[i])) })); }
+      else { blk.minutes = blk.minutes || 10; blk.result = { n: 0, w: {} }; slots.forEach(s => { const sg = suggest(s); blk.result.w[s.ex] = sg.w === '' ? '' : String(sg.w).replace('.', ','); }); }
       d.blocks.push(blk);
-    }
+    });
     return d;
   }
-  const newFree = () => ({ id: uid(), plan: 'Frei', start: Date.now(), date: today(), blocks: [] });
+  const newFree = () => ({ id: uid(), plan: 'Frei', pname: 'Freies Training', start: Date.now(), date: today(), blocks: [] });
   function addExtra(d, exId, rounds = 3) {
-    const slot = { ex: exId }, sg = suggest(slot), ex = EX[exId];
-    if (ex.type === 'hold') slot.secs = 30; else slot.lo = ex.type === 'wr' ? 8 : 10; slot.hi = ex.type === 'wr' ? 12 : null;
+    const slot = normSlot({ ex: exId }, 'superset'), sg = suggest(slot), ex = EX[exId];
     d.blocks.push({ id: 'x' + uid(), title: ex.name, kind: 'superset', extra: true, rest: 90, minutes: 0, slots: [slot], timer: null, rounds: Array.from({ length: rounds }, (_, r) => ({ done: false, vals: [prefill(slot, r, sg)] })) });
   }
+  // EMOM: Minute m gehört zur Übung (m-1) mod Anzahl → wie viele Minuten bekam Übung i bei n Minuten?
+  const emomCount = (n, i, len) => n > i ? Math.floor((n - 1 - i) / len) + 1 : 0;
 
   /* ================= Zeilen und Export (gleiches CSV-Format wie die Hantelbank → Shiny-App läuft weiter) ================= */
   const COLS = ['einheit_id', 'datum', 'plan', 'block_typ', 'block', 'runde', 'uebung_id', 'uebung', 'muskelgruppe', 'bewegungsmuster', 'geraet', 'typ', 'gewicht_kg', 'wdh', 'sek', 'pro_seite', 'volumen_kg', 'runden', 'dauer_min', 'rpe', 'last_au'];
   function mkRow(d, blk, exId, runde, w, r, s, runden) {
     const ex = EX[exId], wn = num(w), rn = num(r), sn = num(s), vol = (ex.type === 'wr' && wn != null && rn != null) ? wn * rn * (ex.side ? 2 : 1) : 0;
-    return { einheit_id: d.id, datum: d.date, plan: d.plan, block_typ: blk.extra ? 'frei' : blk.kind, block: blk.title, runde, uebung_id: exId, uebung: ex.name, muskelgruppe: GRP[ex.g], bewegungsmuster: PATL[ex.pat], geraet: ex.equip, typ: ex.type,
+    return { einheit_id: d.id, datum: d.date, plan: (PLANS[d.plan] || d.plan === 'Frei') ? d.plan : (d.pname || d.plan), block_typ: blk.extra ? 'frei' : blk.kind, block: blk.title, runde, uebung_id: exId, uebung: ex.name, muskelgruppe: GRP[ex.g] || '', bewegungsmuster: PATL[ex.pat] || '', geraet: ex.equip, typ: ex.type,
       gewicht_kg: wn, wdh: rn, sek: sn, pro_seite: ex.side ? 1 : 0, volumen_kg: Math.round(vol * 10) / 10, runden: runden == null ? '' : runden, dauer_min: '' };
   }
   function draftRows(d, mins) {
@@ -162,7 +296,9 @@
     for (const blk of d.blocks) {
       if (blk.kind === 'superset') blk.rounds.forEach((rd, ri) => { if (rd.done) blk.slots.forEach((sl, si) => { const v = rd.vals[si]; rows.push(mkRow(d, blk, sl.ex, ri + 1, v.w, v.r, v.s)); }); });
       else { const n = blk.result.n; if (!n) continue;
-        blk.slots.forEach(sl => { let cnt = n; if (blk.kind === 'emom') cnt = sl.parity === 'odd' ? Math.ceil(n / 2) : Math.floor(n / 2); if (cnt > 0) rows.push(mkRow(d, blk, sl.ex, 1, blk.result.w[sl.ex], sl.per * cnt, '', n)); }); }
+        blk.slots.forEach((sl, si) => { const cnt = blk.kind === 'emom' ? emomCount(n, si, blk.slots.length) : n; if (cnt <= 0) return;
+          if (EX[sl.ex].type === 'hold') rows.push(mkRow(d, blk, sl.ex, 1, blk.result.w[sl.ex], '', sl.per * cnt, n));
+          else rows.push(mkRow(d, blk, sl.ex, 1, blk.result.w[sl.ex], sl.per * cnt, '', n)); }); }
     }
     rows.forEach(r => r.dauer_min = mins);
     return rows;
@@ -170,11 +306,11 @@
   function toCSV(rows, cols) { const q = v => { if (v == null) return ''; v = String(v); return /[",\n;]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }; return '\ufeff' + [cols.join(',')].concat(rows.map(r => cols.map(c => q(r[c])).join(','))).join('\n') + '\n'; }
   const allRows = () => SES().slice().sort((a, b) => (a.start || 0) - (b.start || 0)).flatMap(s => s.rows.map(r => Object.assign({}, r, { rpe: s.rpe ?? '', last_au: loadOf(s) ?? '' })));
   const exportSets = () => download('hantelbank_saetze.csv', toCSV(allRows(), COLS), 'text/csv');
-  function exportLib() { download('hantelbank_uebungen.csv', toCSV(LIB.map(e => ({ uebung_id: e.id, uebung: e.name, muskelgruppe: GRP[e.g], bewegungsmuster: PATL[e.pat], geraet: e.equip, typ: e.type, pro_seite: e.side ? 1 : 0 })), ['uebung_id', 'uebung', 'muskelgruppe', 'bewegungsmuster', 'geraet', 'typ', 'pro_seite']), 'text/csv'); }
+  function exportLib() { download('hantelbank_uebungen.csv', toCSV(exAll().map(e => ({ uebung_id: e.id, uebung: e.name, muskelgruppe: GRP[e.g], bewegungsmuster: PATL[e.pat], geraet: e.equip, typ: e.type, pro_seite: e.side ? 1 : 0, eigene: e.own ? 1 : 0 })), ['uebung_id', 'uebung', 'muskelgruppe', 'bewegungsmuster', 'geraet', 'typ', 'pro_seite', 'eigene']), 'text/csv'); }
   function importSessions(j) {
     const have = new Map(SES().map(s => [s.id, s])); let n = 0;
     (j.sessions || []).forEach(s => { if (!s || !s.id || !Array.isArray(s.rows)) return; const o = have.get(s.id); if (!o) { SES().push(s); n++; } else if (o.rpe == null && s.rpe != null) { o.rpe = s.rpe; o.dur = s.dur; } });
-    Object.entries(j.swaps || {}).forEach(([k, v]) => { if (!SW()[k] && EX[v]) SW()[k] = v; });
+    Object.entries(j.swaps || {}).forEach(([k, v]) => { if (!SW()[k] && known(v)) SW()[k] = v; });
     commit(); return n;
   }
 
@@ -207,9 +343,9 @@
       const m = Math.floor(el / 60000) + 1;
       if (blk.kind === 'emom') {
         if (LASTMIN[bi] !== m) { if (LASTMIN[bi] !== undefined) kbeep(1, true); LASTMIN[bi] = m; }
-        const sl = blk.slots.find(s => s.parity === (m % 2 ? 'odd' : 'even'));
+        const sl = blk.slots[(m - 1) % blk.slots.length];
         if (tEl) tEl.textContent = mmss((60000 - el % 60000) / 1000);
-        if (kEl) kEl.innerHTML = 'Minute ' + m + ' / ' + blk.minutes + ' · <b>' + esc(sl.per + ' × ' + EX[sl.ex].name) + '</b>';
+        if (kEl) kEl.innerHTML = 'Minute ' + m + ' / ' + blk.minutes + ' · <b>' + esc(sl.per + (EX[sl.ex].type === 'hold' ? ' Sek. ' : ' × ') + EX[sl.ex].name) + '</b>';
       } else { if (tEl) tEl.textContent = mmss((total - el) / 1000); if (LASTMIN[bi] !== m) { if (LASTMIN[bi] !== undefined && m <= blk.minutes) kbeep(1); LASTMIN[bi] = m; } }
     });
   }
@@ -238,17 +374,19 @@
   }
 
   /* ================= Ansichten ================= */
-  let VIEW = 'train', STAT = { ex: null, metric: 'w' }, LIBQ = '', HISTOPEN = null;
+  let VIEW = 'train', STAT = { ex: null, metric: 'w' }, LIBQ = '', HISTOPEN = null, ED = null;
   function render() {
     const el = document.getElementById('krBody'); if (!el) return;
     const v = document.getElementById('v-kraft'); if (v && !v.classList.contains('on')) return;
     const y = window.scrollY;
-    const tabs = [['train', D ? '● Training läuft' : 'Training'], ['hist', 'Verlauf'], ['stat', 'Auswertung'], ['more', 'Daten & Übungen']];
-    el.innerHTML = `<div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:12px">${tabs.map(([k, l]) => `<button class="chip${VIEW === k ? ' on' : ''}" data-kr="nav" data-v="${k}">${l}</button>`).join('')}</div>`
-      + (VIEW === 'train' ? (D ? sessionView() : homeView()) : VIEW === 'hist' ? histView() : VIEW === 'stat' ? statView() : moreView());
-    window.scrollTo(0, y); restTick();
+    const tabs = [['train', D ? '● Training läuft' : 'Training'], ['hist', 'Verlauf'], ['stat', 'Auswertung'], ['more', 'Übungen & Daten']];
+    const cur = VIEW === 'edit' ? 'train' : VIEW;
+    el.innerHTML = `<div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:12px">${tabs.map(([k, l]) => `<button class="chip${cur === k ? ' on' : ''}" data-kr="nav" data-v="${k}">${l}</button>`).join('')}</div>`
+      + (VIEW === 'edit' && ED ? editView() : VIEW === 'train' || VIEW === 'edit' ? (D ? sessionView() : homeView()) : VIEW === 'hist' ? histView() : VIEW === 'stat' ? statView() : moreView());
+    window.scrollTo(0, y); restTick(); anims(el);
   }
 
+  const exNames = (k, p) => p.blocks.map(b => b.slots.map((s, i) => EX[SW()[k + ':' + b.id + ':' + i] || s.ex].name).join(' + ')).join(' · ');
   function homeView() {
     const last = sessionsDesc()[0], next = last && last.plan === 'A' ? 'B' : 'A', wk = weekStart(today()), tw = SES().filter(s => weekStart(s.date) === wk);
     const au = tw.reduce((a, s) => a + (loadOf(s) || 0), 0);
@@ -256,11 +394,18 @@
     for (const k of ['A', 'B']) {
       const p = PLANS[k];
       h += `<div class="panel" style="margin:0${k === next ? ';border-color:var(--acc)' : ''}"><div class="row" style="justify-content:space-between;gap:8px"><div><h3 style="margin:0">${p.name}</h3><div class="mut" style="font-size:13.5px">${p.sub}</div></div>${k === next ? '<span class="kr-pill up">als Nächstes</span>' : ''}</div>
-        <div class="mut" style="font-size:13px;margin:8px 0">${p.blocks.map(b => b.slots.map((s, i) => EX[SW()[k + ':' + b.id + ':' + i] || s.ex].name).join(' + ')).join(' · ')}</div>
-        <button class="btn pri kr-wide" data-kr="start" data-p="${k}">${p.name} starten</button></div>`;
+        <div class="mut" style="font-size:13px;margin:8px 0">${esc(exNames(k, p))}</div>
+        <button class="btn pri kr-wide" data-kr="start" data-p="${k}">${p.name} starten</button><button class="btn sm ghost" style="margin-top:6px" data-kr="copyPlan" data-p="${k}">Als Vorlage für eigenes Training</button></div>`;
     }
-    h += `<div class="panel" style="margin:0"><h3 style="margin:0">Freies Training</h3><div class="mut" style="font-size:13.5px;margin:4px 0 8px">Übungen aus der Bibliothek frei wählen</div><button class="btn kr-wide" data-kr="startFree">Freies Training starten</button></div></div>`;
-    if (last) h += `<div class="mut" style="margin-top:14px;font-size:13.5px">Zuletzt: ${dateDE(last.date)} · ${esc(planName(last.plan))} · ${last.rows.length} Sätze${last.rpe != null ? ` · Anstrengung ${last.rpe}/10` : ''}</div>`;
+    for (const p of MYPL()) {
+      const n = p.blocks.reduce((a, b) => a + b.slots.length, 0);
+      h += `<div class="panel" style="margin:0"><div class="row" style="justify-content:space-between;gap:8px"><div><h3 style="margin:0">${esc(p.name)}</h3><div class="mut" style="font-size:13.5px">${esc(p.sub || `${p.blocks.length} Block${p.blocks.length === 1 ? '' : 'e'} · ${n} Übungen`)}</div></div><span class="kr-pill">eigenes</span></div>
+        <div class="mut" style="font-size:13px;margin:8px 0">${esc(exNames(p.id, p))}</div>
+        <button class="btn pri kr-wide" data-kr="start" data-p="${p.id}">Starten</button><div class="row" style="gap:6px;margin-top:6px"><button class="btn sm" data-kr="editPlan" data-p="${p.id}">Bearbeiten</button><button class="btn sm ghost" data-kr="copyPlan" data-p="${p.id}">Kopieren</button></div></div>`;
+    }
+    h += `<div class="panel" style="margin:0"><h3 style="margin:0">Freies Training</h3><div class="mut" style="font-size:13.5px;margin:4px 0 8px">Übungen aus der Bibliothek frei wählen</div><button class="btn kr-wide" data-kr="startFree">Freies Training starten</button></div>
+      <div class="panel" style="margin:0;border-style:dashed"><h3 style="margin:0">Eigenes Training anlegen</h3><div class="mut" style="font-size:13.5px;margin:4px 0 8px">Blöcke mit Sätzen, Supersätzen, EMOM oder AMRAP selbst zusammenstellen</div><button class="btn kr-wide" data-kr="newPlan">+ Neues Training</button></div></div>`;
+    if (last) h += `<div class="mut" style="margin-top:14px;font-size:13.5px">Zuletzt: ${dateDE(last.date)} · ${esc(sesName(last))} · ${last.rows.length} Sätze${last.rpe != null ? ` · Anstrengung ${last.rpe}/10` : ''}</div>`;
     return h;
   }
   function slotInputs(bi, ri, si, sl, v) {
@@ -271,34 +416,36 @@
     return `<div class="kr-inp${ex.loaded ? '' : ' one'}">${ex.loaded ? inp('kg', 'w', v.w, 'decimal') : ''}${inp('Sek' + (ex.side ? ' / Seite' : ''), 's', v.s, 'numeric')}</div>`;
   }
   function sessionView() {
-    const d = D, p = PLANS[d.plan];
-    let h = `<div class="row" style="justify-content:space-between;gap:8px;margin-bottom:6px"><div><h3 style="margin:0;font-size:20px">${p ? p.name : 'Freies Training'}</h3><div class="mut">Dauer <span id="krEl">0:00</span></div></div><button class="btn pri" data-kr="finish">Beenden</button></div>`;
-    if (p) h += `<details class="panel"><summary><b>Aufwärmen (5 Min.)</b></summary><div class="mut" style="margin-top:6px">${esc(p.warm)}</div></details>`;
+    const d = D, p = planOf(d.plan);
+    let h = `<div class="row" style="justify-content:space-between;gap:8px;margin-bottom:6px"><div><h3 style="margin:0;font-size:20px">${esc(d.plan === 'Frei' ? 'Freies Training' : (p ? p.name : d.pname || 'Training'))}</h3><div class="mut">Dauer <span id="krEl">0:00</span></div></div><button class="btn pri" data-kr="finish">Beenden</button></div>`;
+    if (p && p.warm) h += `<details class="panel"><summary><b>Aufwärmen (5 Min.)</b></summary><div class="mut" style="margin-top:6px">${esc(p.warm)}</div></details>`;
     h += '<div class="kr-grid">';
     d.blocks.forEach((blk, bi) => {
       if (blk.kind !== 'superset') { h += timerBlock(blk, bi); return; }
       h += `<div class="panel" style="margin:0"><div class="row" style="justify-content:space-between"><h3 style="margin:0">${esc(blk.title)}</h3><span class="kr-pill">${blk.rest ? blk.rest + ' Sek. Pause' : ''}</span></div>`;
       blk.rounds.forEach((rd, ri) => {
-        h += `<div class="kr-round${rd.done ? ' done' : ''}"><div class="row" style="justify-content:space-between"><b>${blk.extra ? 'Satz' : 'Runde'} ${ri + 1}</b>${rd.done ? '<span class="kr-pill up">erledigt</span>' : ''}</div>`;
+        h += `<div class="kr-round${rd.done ? ' done' : ''}"><div class="row" style="justify-content:space-between"><b>${blk.extra || blk.slots.length === 1 ? 'Satz' : 'Runde'} ${ri + 1}</b>${rd.done ? '<span class="kr-pill up">erledigt</span>' : ''}</div>`;
         blk.slots.forEach((sl, si) => {
           const ex = EX[sl.ex], sg = suggest(sl);
-          h += `<div class="kr-slot"><div class="kr-nm" data-kr="swap" data-b="${bi}" data-s="${si}">${esc(ex.name)}<u>tauschen</u></div>
+          h += `<div class="kr-slot"><div class="kr-sh">${ri === 0 ? thumb(ex) : ''}<div style="flex:1;min-width:0"><div class="kr-nm" data-kr="swap" data-b="${bi}" data-s="${si}">${esc(ex.name)}<u>tauschen</u></div>
             <div class="mut" style="font-size:13px">${esc(sl.target || '')}${ri === 0 && sg.lastTxt ? (sl.target ? ' · ' : '') + esc(sg.lastTxt) : ''} ${ri === 0 && sg.up ? '<span class="kr-pill up">↑ Gewicht steigern</span>' : ''}</div>
-            ${ri === 0 && ex.cue ? `<div class="mut" style="font-size:12.5px">${esc(ex.cue)}</div>` : ''}${slotInputs(bi, ri, si, sl, rd.vals[si])}</div>`;
+            ${ri === 0 && ex.cue ? `<div class="mut" style="font-size:12.5px">${esc(ex.cue)}</div>` : ''}</div></div>${slotInputs(bi, ri, si, sl, rd.vals[si])}</div>`;
         });
-        h += `<button class="btn${rd.done ? '' : ' pri'} kr-wide" data-kr="round" data-b="${bi}" data-r="${ri}">${rd.done ? 'Zurücknehmen' : '✓ ' + (blk.extra ? 'Satz' : 'Runde') + ' fertig'}</button></div>`;
+        h += `<button class="btn${rd.done ? '' : ' pri'} kr-wide" data-kr="round" data-b="${bi}" data-r="${ri}">${rd.done ? 'Zurücknehmen' : '✓ ' + (blk.extra || blk.slots.length === 1 ? 'Satz' : 'Runde') + ' fertig'}</button></div>`;
       });
-      if (blk.extra) h += `<div class="row" style="gap:8px"><button class="btn sm" data-kr="addSet" data-b="${bi}">+ Satz</button><button class="btn sm" style="color:var(--bad)" data-kr="delBlock" data-b="${bi}">Übung entfernen</button></div>`;
+      h += `<div class="row" style="gap:8px"><button class="btn sm" data-kr="addSet" data-b="${bi}">+ ${blk.extra || blk.slots.length === 1 ? 'Satz' : 'Runde'}</button>${blk.extra ? `<button class="btn sm" style="color:var(--bad)" data-kr="delBlock" data-b="${bi}">Übung entfernen</button>` : ''}</div>`;
       h += '</div>';
     });
     return h + `</div><div class="row" style="gap:8px;flex-wrap:wrap;margin-top:14px"><button class="btn" data-kr="extra">+ Zusatzübung aus der Bibliothek</button><button class="btn" style="color:var(--bad)" data-kr="discard">Training verwerfen</button></div>`;
   }
   function timerBlock(blk, bi) {
-    const t = blk.timer, run = t && t.running, isE = blk.kind === 'emom';
-    const desc = isE ? 'Jede Minute neu starten, Restzeit der Minute = Pause. ' + blk.slots.map(s => (s.parity === 'odd' ? 'Ungerade' : 'Gerade') + ': ' + s.per + ' × ' + EX[s.ex].name).join(' · ')
-      : 'So viele Runden wie möglich: ' + blk.slots.map(s => s.per + ' × ' + EX[s.ex].name + (EX[s.ex].side ? ' / Seite' : '')).join(' + ');
+    const t = blk.timer, run = t && t.running, isE = blk.kind === 'emom', len = blk.slots.length;
+    const what = s => s.per + (EX[s.ex].type === 'hold' ? ' Sek. ' : ' × ') + EX[s.ex].name + (EX[s.ex].side ? ' / Seite' : '');
+    const desc = isE ? 'Jede Minute neu starten, Restzeit der Minute = Pause. ' + (len === 1 ? 'Jede Minute: ' + what(blk.slots[0]) : blk.slots.map((s, i) => `Minute ${i + 1}, ${i + 1 + len}, …: ${what(s)}`).join(' · '))
+      : 'So viele Runden wie möglich: ' + blk.slots.map(what).join(' + ');
     let h = `<div class="panel" style="margin:0"><h3 style="margin:0 0 4px">${esc(blk.title)}</h3><div class="mut" style="font-size:13.5px">${esc(desc)}</div>
-      <div class="kr-inp" style="margin:8px 0">${blk.slots.filter(s => EX[s.ex].type === 'wr').map(s => `<div><div class="kr-lbl">kg ${esc(EX[s.ex].name)}</div><input class="f" inputmode="decimal" value="${esc(blk.result.w[s.ex])}" data-kin="bw" data-b="${bi}" data-x="${s.ex}"></div>`).join('')}</div>
+      <div class="kr-thumbs">${blk.slots.map(s => thumb(EX[s.ex])).join('')}</div>
+      <div class="kr-inp" style="margin:8px 0">${blk.slots.filter(s => EX[s.ex].type === 'wr' || EX[s.ex].loaded).map(s => `<div><div class="kr-lbl">kg ${esc(EX[s.ex].name)}</div><input class="f" inputmode="decimal" value="${esc(blk.result.w[s.ex])}" data-kin="bw" data-b="${bi}" data-x="${s.ex}"></div>`).join('')}</div>
       <div class="kr-big" id="krBt${bi}">${run ? '' : mmss(blk.minutes * 60)}</div><div class="kr-task" id="krBk${bi}">${t && t.done ? 'Fertig!' : ''}</div>`;
     if (!run && !(t && t.done)) h += `<button class="btn pri kr-wide" data-kr="tstart" data-b="${bi}">Timer starten (${blk.minutes} Min.)</button>`;
     if (run) h += `<div class="row" style="gap:8px">${!isE ? `<button class="btn pri kr-wide" style="font-size:20px;min-height:60px;margin:0" data-kr="plus" data-b="${bi}">+ Runde (${blk.result.n})</button>` : ''}<button class="btn" style="color:var(--bad)" data-kr="tstop" data-b="${bi}">Stopp</button></div>`;
@@ -309,19 +456,81 @@
     return h + '</div>';
   }
 
+  /* ---------- Planeditor ---------- */
+  function newPlanFrom(srcKey) {
+    const src = srcKey ? planOf(srcKey) : null;
+    const p = { id: 'p_' + uid(), name: src ? src.name + ' (Kopie)' : '', sub: src ? src.sub || '' : '', warm: src ? src.warm || '' : '', blocks: [] };
+    if (src) p.blocks = src.blocks.map((b, i) => ({ id: 'b' + uid(), title: b.title || '', kind: b.kind, rounds: b.rounds || 3, rest: b.rest ?? 60, minutes: b.minutes || 10,
+      slots: makeSlots(srcKey, b).map(s => { const o = { ex: s.ex }; for (const k of ['lo', 'hi', 'secs', 'per', 'w', 'target']) if (s[k] != null) o[k] = s[k]; return o; }) }));
+    return p;
+  }
+  const newBlock = kind => ({ id: 'b' + uid(), title: '', kind, rounds: 3, rest: kind === 'superset' ? 60 : 0, minutes: 10, slots: [] });
+  function editView() {
+    const p = ED.p, nf = (lab, key, val, bi, si, w) => `<label class="kr-n">${lab}<input class="f" inputmode="numeric" data-ed="${key}"${bi != null ? ` data-b="${bi}"` : ''}${si != null ? ` data-s="${si}"` : ''} value="${val ?? ''}" style="width:${w || 70}px"></label>`;
+    let h = `<div class="panel"><h3 style="margin:0 0 8px">${ED.isNew ? 'Neues Training' : 'Training bearbeiten'}</h3><div class="kr-form">
+      <label>Name<input class="f" data-ed="name" value="${esc(p.name)}" placeholder="z. B. Oberkörper kurz" style="text-align:left"></label>
+      <label>Kurzbeschreibung<input class="f" data-ed="sub" value="${esc(p.sub || '')}" placeholder="z. B. Brust · Rücken · Arme" style="text-align:left"></label>
+      <label>Aufwärmen<input class="f" data-ed="warm" value="${esc(p.warm || '')}" placeholder="optional" style="text-align:left"></label></div></div>`;
+    if (!p.blocks.length) h += '<div class="panel mut">Noch kein Block. Füge unten einen Block hinzu und wähle Übungen aus.</div>';
+    p.blocks.forEach((b, bi) => {
+      const hint = b.kind === 'emom' ? 'Jede Minute startet eine Übung; bei mehreren im Wechsel. Der Rest der Minute ist Pause.' : b.kind === 'amrap' ? 'So viele Runden wie möglich in der vorgegebenen Zeit.' : 'Alle Übungen des Blocks nacheinander, dann Pause – das ist eine Runde. Mit einer Übung sind es normale Sätze.';
+      h += `<div class="panel"><div class="row" style="gap:6px;flex-wrap:wrap;align-items:center">
+        <select class="f" data-ed="kind" data-b="${bi}" style="width:auto">${KINDS.map(([k, l]) => `<option value="${k}"${b.kind === k ? ' selected' : ''}>${l}</option>`).join('')}</select>
+        <input class="f" data-ed="title" data-b="${bi}" value="${esc(b.title || '')}" placeholder="${esc(autoTitle(b, bi))}" style="flex:1;min-width:140px;text-align:left">
+        <button class="btn sm" data-kr="bUp" data-b="${bi}" ${bi ? '' : 'disabled'} aria-label="nach oben">↑</button><button class="btn sm" data-kr="bDn" data-b="${bi}" ${bi < p.blocks.length - 1 ? '' : 'disabled'} aria-label="nach unten">↓</button><button class="btn sm" style="color:var(--bad)" data-kr="bDel" data-b="${bi}" aria-label="Block entfernen">✕</button></div>
+        <div class="row" style="gap:12px;flex-wrap:wrap;margin:8px 0 4px">${b.kind === 'superset' ? nf('Runden', 'rounds', b.rounds, bi) + nf('Pause (Sek.)', 'rest', b.rest, bi, null, 80) : nf('Minuten', 'minutes', b.minutes, bi)}</div>
+        <div class="mut" style="font-size:12.5px;margin-bottom:6px">${hint}</div>`;
+      b.slots.forEach((s, si) => {
+        const ex = EX[s.ex], hold = ex.type === 'hold';
+        let f;
+        if (b.kind === 'superset') f = hold ? nf('Sekunden', 'secs', s.secs, bi, si) : nf('Wdh von', 'lo', s.lo, bi, si) + nf('bis', 'hi', s.hi, bi, si);
+        else f = nf(hold ? 'Sek. ' + (b.kind === 'emom' ? 'pro Minute' : 'pro Runde') : 'Wdh ' + (b.kind === 'emom' ? 'pro Minute' : 'pro Runde'), 'per', s.per, bi, si) + (ex.type === 'wr' ? nf('Start-kg', 'w', s.w, bi, si) : '');
+        h += `<div class="kr-eslot"><div class="kr-sh">${thumb(ex)}<div style="flex:1;min-width:0"><div class="kr-nm" data-kr="edswap" data-b="${bi}" data-s="${si}">${si + 1}. ${esc(ex.name)}<u>ändern</u></div>
+          <div class="mut" style="font-size:12.5px">${esc(ex.equip)}${ex.side ? ' · pro Seite' : ''}</div></div>
+          <div class="row" style="gap:4px"><button class="btn sm" data-kr="sUp" data-b="${bi}" data-s="${si}" ${si ? '' : 'disabled'} aria-label="nach oben">↑</button><button class="btn sm" data-kr="sDn" data-b="${bi}" data-s="${si}" ${si < b.slots.length - 1 ? '' : 'disabled'} aria-label="nach unten">↓</button><button class="btn sm" style="color:var(--bad)" data-kr="sDel" data-b="${bi}" data-s="${si}" aria-label="Übung entfernen">✕</button></div></div>
+          <div class="row" style="gap:12px;flex-wrap:wrap;margin-top:6px">${f}</div></div>`;
+      });
+      h += `<button class="btn sm" style="margin-top:8px" data-kr="edadd" data-b="${bi}">+ Übung</button></div>`;
+    });
+    h += `<div class="row" style="gap:8px;flex-wrap:wrap;margin:4px 0 14px"><span class="mut">Block hinzufügen:</span><button class="btn sm" data-kr="bAdd" data-k="superset">Sätze / Supersatz</button><button class="btn sm" data-kr="bAdd" data-k="emom">EMOM</button><button class="btn sm" data-kr="bAdd" data-k="amrap">AMRAP</button></div>
+      <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn pri" data-kr="edSave">Speichern</button><button class="btn" data-kr="edCancel">Abbrechen</button>${ED.isNew ? '' : '<button class="btn" style="color:var(--bad);margin-left:auto" data-kr="edDel">Training löschen</button>'}</div>`;
+    return h;
+  }
+  function edSet(t) {
+    const p = ED.p, k = t.dataset.ed, b = p.blocks[+t.dataset.b], s = b && t.dataset.s != null ? b.slots[+t.dataset.s] : null;
+    if (k === 'name' || k === 'sub' || k === 'warm') p[k] = t.value;
+    else if (k === 'title') b.title = t.value;
+    else if (k === 'rounds') b.rounds = int(t.value, 1, 12, 3);
+    else if (k === 'rest') b.rest = int(t.value, 0, 600, 60);
+    else if (k === 'minutes') b.minutes = int(t.value, 1, 60, 10);
+    else if (s && k === 'w') s.w = num(t.value) ?? '';
+    else if (s) { s[k] = int(t.value, 1, 600, null); delete s.target; }
+  }
+  function edSave() {
+    const p = ED.p;
+    p.blocks = p.blocks.filter(b => b.slots.length);
+    if (!p.blocks.length) { toast('Bitte mindestens eine Übung hinzufügen'); render(); return; }
+    p.name = (p.name || '').trim() || 'Eigenes Training';
+    p.blocks.forEach(b => b.slots.forEach(s => { normSlot(s, b.kind); if (s.hi && s.lo && s.hi < s.lo) s.hi = s.lo; }));
+    p.t = Date.now();
+    const L = MYPL(), i = L.findIndex(x => x.id === p.id);
+    if (i >= 0) L[i] = p; else L.push(p);
+    commit(); ED = null; VIEW = 'train'; render(); window.scrollTo(0, 0); toast('Training gespeichert');
+  }
+
   function histView() {
     const L = sessionsDesc();
-    if (!L.length) return '<div class="panel mut">Noch keine Krafteinheit gespeichert. Hast du Einheiten in der Hantelbank-App? Unter „Daten &amp; Übungen“ kannst du sie übernehmen.</div>';
+    if (!L.length) return '<div class="panel mut">Noch keine Krafteinheit gespeichert. Hast du Einheiten in der Hantelbank-App? Unter „Übungen &amp; Daten“ kannst du sie übernehmen.</div>';
     let h = '';
     for (const s of L) {
       const vol = s.rows.reduce((a, r) => a + (+r.volumen_kg || 0), 0), open = HISTOPEN === s.id, au = loadOf(s);
-      h += `<div class="panel"><div class="row" data-kr="histopen" data-id="${s.id}" style="justify-content:space-between;cursor:pointer"><div><h3 style="margin:0">${dateDE(s.date)} · ${esc(planName(s.plan))}</h3>
+      h += `<div class="panel"><div class="row" data-kr="histopen" data-id="${s.id}" style="justify-content:space-between;cursor:pointer"><div><h3 style="margin:0">${dateDE(s.date)} · ${esc(sesName(s))}</h3>
         <div class="mut" style="font-size:13.5px">${s.rows.length} Zeilen · ${fmt(vol, 0)} kg Volumen · ${s.dur || (s.rows[0] && s.rows[0].dauer_min) || '–'} Min.${s.rpe != null ? ` · Anstrengung ${s.rpe}/10 · <b>${fmt(au, 0)} AU</b>` : ' · Anstrengung fehlt'}</div></div><span class="mut">${open ? '▲' : '▼'}</span></div>`;
       if (open) {
         const by = {}; s.rows.forEach(r => (by[r.uebung_id] = by[r.uebung_id] || []).push(r));
         h += '<table style="margin-top:8px">';
         for (const id in by) { const rs = by[id], ex = EX[id];
-          h += `<tr><td><b>${esc(rs[0].uebung)}</b><br><span class="mut">${rs.map(r => ex && ex.type === 'hold' ? (r.sek || '–') + ' s' + (r.gewicht_kg != null ? ' (' + fmt(r.gewicht_kg) + ' kg)' : '') : (r.gewicht_kg != null ? fmt(r.gewicht_kg) + '×' : '') + (r.wdh ?? '–')).join(' · ')}${rs[0].runden !== '' && rs[0].runden != null ? ' · ' + rs[0].runden + (rs[0].block_typ === 'emom' ? ' Min.' : ' Runden') : ''}</span></td></tr>`; }
+          h += `<tr><td><b>${esc(rs[0].uebung)}</b><br><span class="mut">${rs.map(r => ex.type === 'hold' ? (r.sek || '–') + ' s' + (r.gewicht_kg != null ? ' (' + fmt(r.gewicht_kg) + ' kg)' : '') : (r.gewicht_kg != null ? fmt(r.gewicht_kg) + '×' : '') + (r.wdh ?? '–')).join(' · ')}${rs[0].runden !== '' && rs[0].runden != null ? ' · ' + rs[0].runden + (rs[0].block_typ === 'emom' ? ' Min.' : ' Runden') : ''}</span></td></tr>`; }
         h += `</table><div class="row" style="gap:8px;margin-top:8px"><button class="btn sm" data-kr="rpeEdit" data-id="${s.id}">${s.rpe != null ? 'Anstrengung ändern' : 'Anstrengung eintragen'}</button><button class="btn sm" style="color:var(--bad)" data-kr="histdel" data-id="${s.id}">Einheit löschen</button></div>`;
       }
       h += '</div>';
@@ -346,7 +555,7 @@
       <details style="margin-top:6px"><summary class="mut" style="font-size:13px">Quellen</summary><div class="mut" style="font-size:12px;line-height:1.5">Foster et al. (2001), A new approach to monitoring exercise training, J Strength Cond Res 15:109–115. Übersicht: Haddad et al. (2017), Session-RPE method for training load monitoring, Frontiers in Neuroscience 11:612.</div></details></div>`;
   }
   function statView() {
-    if (!SES().length) return '<div class="panel mut">Sobald du Einheiten gespeichert hast, erscheinen hier Verläufe. Die ausführliche Auswertung läuft weiter in der Shiny-App (CSV unter „Daten &amp; Übungen“).</div>';
+    if (!SES().length) return '<div class="panel mut">Sobald du Einheiten gespeichert hast, erscheinen hier Verläufe. Die ausführliche Auswertung läuft weiter in der Shiny-App (CSV unter „Übungen &amp; Daten“).</div>';
     const wk0 = weekStart(today()), weeks = []; for (let i = 7; i >= 0; i--) { const d = new Date(wk0 + 'T12:00:00'); d.setDate(d.getDate() - 7 * i); weeks.push(isoDate(d.getTime())); }
     const inW = w => SES().filter(s => weekStart(s.date) === w), vol = s => s.rows.reduce((b, r) => b + (+r.volumen_kg || 0), 0);
     const cnt = weeks.map(w => inW(w).length), vw = weeks.map(w => inW(w).reduce((a, s) => a + vol(s), 0)), tot = SES().reduce((a, s) => a + vol(s), 0);
@@ -354,7 +563,7 @@
     h += fosterPanel();
     h += `<div class="kr-grid"><div class="panel" style="margin:0"><h3 style="margin:0">Einheiten pro Woche</h3>${barChart(weeks.map((w, i) => ({ l: 'KW' + isoWeek(w), v: cnt[i], cur: i === 7 })))}</div>
       <div class="panel" style="margin:0"><h3 style="margin:0">Volumen pro Woche (Tonnen)</h3><div class="mut" style="font-size:12.5px">Gewicht × Wiederholungen aller Sätze mit Zusatzgewicht</div>${barChart(weeks.map((w, i) => ({ l: 'KW' + isoWeek(w), v: vw[i] / 1000, cur: i === 7 })), 1)}</div></div>`;
-    const ids = [...new Set(allRows().map(r => r.uebung_id))].filter(id => EX[id]);
+    const ids = [...new Set(allRows().map(r => r.uebung_id))];
     if (ids.length) {
       if (!STAT.ex || !ids.includes(STAT.ex)) STAT.ex = ids[0];
       const bys = SES().slice().sort((a, b) => (a.start || 0) - (b.start || 0)).map(s => ({ s, rs: s.rows.filter(r => r.uebung_id === STAT.ex) })).filter(x => x.rs.length);
@@ -367,46 +576,123 @@
       if (prs.length) h += `<div class="panel"><h3 style="margin:0 0 6px">Bestleistungen</h3><table><tr><th>Übung</th><th style="text-align:right">Top-Gewicht</th><th style="text-align:right">gesch. 1RM</th></tr>${prs.map(p => `<tr><td>${esc(EX[p.id].name)}</td><td style="text-align:right">${fmt(p.w)} kg</td><td style="text-align:right">${p.e > 0 ? fmt(p.e) + ' kg' : '–'}</td></tr>`).join('')}</table><div class="mut" style="font-size:12.5px;margin-top:6px">Geschätzter 1RM = Gewicht × (1 + Wdh/30), nur für Sätze bis 12 Wdh.</div></div>`;
     }
     const cs = isoDate(Date.now() - 28 * 864e5), grp = {};
-    SES().filter(s => s.date >= cs).forEach(s => s.rows.forEach(r => { if (r.typ === 'hold' && !r.sek) return; grp[r.muskelgruppe] = (grp[r.muskelgruppe] || 0) + 1; }));
+    SES().filter(s => s.date >= cs).forEach(s => s.rows.forEach(r => { if (r.typ === 'hold' && !r.sek) return; if (!r.muskelgruppe) return; grp[r.muskelgruppe] = (grp[r.muskelgruppe] || 0) + 1; }));
     const gl = Object.entries(grp).sort((a, b) => b[1] - a[1]);
     if (gl.length) { const mx = gl[0][1]; h += `<div class="panel"><h3 style="margin:0 0 6px">Sätze nach Muskelgruppe (28 Tage)</h3>${gl.map(([g, n]) => `<div style="margin:6px 0"><div class="row" style="justify-content:space-between"><span>${esc(g)}</span><span class="mut">${n}</span></div><div style="height:8px;background:var(--panel2);border-radius:4px"><div style="height:8px;width:${n / mx * 100}%;background:var(--acc);border-radius:4px"></div></div></div>`).join('')}<div class="mut" style="font-size:12.5px">EMOM/AMRAP zählen je Übung als eine Zeile.</div></div>`; }
     return h;
   }
 
   function hbLocal() { try { const j = JSON.parse(localStorage.getItem('hantelbank-v1') || 'null'); if (j && Array.isArray(j.sessions)) { const have = new Set(SES().map(s => s.id)); const n = j.sessions.filter(s => s && !have.has(s.id)).length; return n ? { j, n } : null; } } catch (e) { } return null; }
+  function libList(L) {
+    let h = '';
+    for (const g of Object.keys(GRP)) {
+      const items = L.filter(e => e.g === g); if (!items.length) continue;
+      h += `<div class="kr-gh">${GRP[g]}</div>` + items.map(e => { const l = lastRows(e.id); return `<div class="kr-opt" data-kr="libinfo" data-id="${e.id}"><div><b>${esc(e.name)}</b>${e.own ? ' <span class="kr-pill">eigene</span>' : ''}<div class="mut" style="font-size:13px">${esc(e.equip)}${e.side ? ' · pro Seite' : ''}${animOf(e) ? ' · ▶ Animation' : ''}</div></div><span class="mut">${l ? dateDE(l.ses.date) : ''}</span></div>`; }).join('');
+    }
+    return h || '<div class="mut" style="padding:8px 0">Keine passende Übung.</div>';
+  }
+  function libFiltered() { const q = LIBQ.trim().toLowerCase(); return exAll().filter(e => canDo(e) && (!q || (e.name + ' ' + e.equip + ' ' + (GRP[e.g] || '')).toLowerCase().includes(q))); }
   function moreView() {
-    const hb = hbLocal();
-    let h = `<div class="panel"><h3 style="margin:0 0 4px">Daten</h3><div class="mut" style="font-size:13.5px;margin-bottom:8px">Krafteinheiten gehören zu deinen Pedalwerk-Daten: Sie sind im Backup und werden über Dropbox mit dem iPad abgeglichen.
+    const hb = hbLocal(), G = myGear(), own = OWN(), nAnim = exAll().filter(e => animOf(e)).length;
+    let h = `<div class="panel"><h3 style="margin:0 0 4px">Meine Geräte</h3><div class="mut" style="font-size:13.5px;margin-bottom:8px">Angehakt = vorhanden. Bibliothek und Übungsauswahl zeigen dann nur Übungen, die du damit machen kannst. Nichts angehakt = alle Übungen.</div>
+      <div class="row" style="gap:6px;flex-wrap:wrap">${GEAR.map(([k, l]) => `<label class="chip${G.includes(k) ? ' on' : ''}" style="cursor:pointer"><input type="checkbox" data-kin="gear" value="${k}" ${G.includes(k) ? 'checked' : ''} style="margin:0 6px 0 0">${l}</label>`).join('')}</div></div>
+      <div class="panel"><div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap"><h3 style="margin:0">Eigene Übungen (${own.length})</h3><button class="btn sm pri" data-kr="newEx">+ Eigene Übung</button></div>
+      ${own.length ? own.map(e => `<div class="kr-opt" data-kr="libinfo" data-id="${e.id}"><div><b>${esc(e.name)}</b><div class="mut" style="font-size:13px">${esc(GRP[e.g] || '')} · ${esc(e.equip)}</div></div><span class="mut">›</span></div>`).join('') : '<div class="mut" style="font-size:13.5px;margin-top:6px">Fehlt dir eine Übung? Lege sie hier an – mit Muskelgruppe, Erfassung (Gewicht, Wiederholungen oder Zeit) und auf Wunsch einer passenden Animation.</div>'}</div>
+      <div class="panel"><h3 style="margin:0 0 6px">Übungsbibliothek (${exAll().length}, davon ${nAnim} mit Animation)</h3><input class="f" type="search" placeholder="Suchen …" value="${esc(LIBQ)}" data-kin="libq" style="margin-bottom:6px;text-align:left">${G.length ? `<div class="mut" style="font-size:12.5px">Gefiltert nach deinen Geräten.</div>` : ''}
+      <div id="krLib">${libList(libFiltered())}</div></div>
+      <div class="panel"><h3 style="margin:0 0 4px">Daten</h3><div class="mut" style="font-size:13.5px;margin-bottom:8px">Krafteinheiten, eigene Übungen und Trainings gehören zu deinen Pedalwerk-Daten: Sie sind im Backup und werden über Dropbox mit dem iPad abgeglichen.
       Für die Shiny-App gibt es die Sätze als CSV im gewohnten Format, mit zwei neuen Spalten (rpe, last_au)${window.PW_WRITE_QUIET ? '. Die Mac-App aktualisiert sie nach jeder Einheit still im Export-Ordner von Dokumente/Pedalwerk' : ''}.</div>
       <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn pri" data-kr="exSets">Sätze als CSV (für Shiny)</button><button class="btn" data-kr="exLib">Übungsliste als CSV</button></div>
       <div class="mut" style="font-size:13px;margin-top:8px">${SES().length} Einheiten · ${allRows().length} Zeilen gespeichert</div></div>
       <div class="panel"><h3 style="margin:0 0 4px">Aus der Hantelbank-App übernehmen</h3><div class="mut" style="font-size:13.5px;margin-bottom:8px">Auf dem iPhone in der Hantelbank unter „Mehr“ → „In iCloud sichern“ oder „Backup (JSON) speichern“. Dann hier die Datei <b>hantelbank_backup.json</b> wählen. Schon vorhandene Einheiten werden übersprungen.</div>
       ${hb ? `<button class="btn pri" data-kr="hbLocal">${hb.n} Einheit${hb.n === 1 ? '' : 'en'} aus der Hantelbank in diesem Browser übernehmen</button> ` : ''}<button class="btn" data-kr="imp">Hantelbank-Backup einlesen</button><input type="file" id="krImpF" accept=".json,application/json" style="display:none"></div>
-      <div class="panel"><h3 style="margin:0 0 4px">Pläne zurücksetzen</h3><div class="mut" style="font-size:13.5px;margin-bottom:8px">Entfernt dauerhaft getauschte Übungen in den Plänen A und B.</div><button class="btn" data-kr="resetSwaps" ${Object.keys(SW()).length ? '' : 'disabled'}>${Object.keys(SW()).length} Tausch${Object.keys(SW()).length === 1 ? '' : 'e'} zurücksetzen</button></div>
-      <div class="panel"><h3 style="margin:0 0 6px">Übungsbibliothek (${LIB.length})</h3><input class="f" type="search" placeholder="Suchen …" value="${esc(LIBQ)}" data-kin="libq" style="margin-bottom:6px;text-align:left">`;
-    const q = LIBQ.trim().toLowerCase();
-    for (const g of Object.keys(GRP)) {
-      const items = LIB.filter(e => e.g === g && (!q || e.name.toLowerCase().includes(q) || e.equip.toLowerCase().includes(q))); if (!items.length) continue;
-      h += `<div class="mut" style="margin:12px 0 2px;text-transform:uppercase;letter-spacing:.5px;font-size:12px">${GRP[g]}</div>` + items.map(e => { const l = lastRows(e.id); return `<div class="kr-opt" data-kr="libinfo" data-id="${e.id}"><div><b>${esc(e.name)}</b><div class="mut" style="font-size:13px">${esc(e.equip)}${e.side ? ' · pro Seite' : ''}</div></div><span class="mut">${l ? dateDE(l.ses.date) : ''}</span></div>`; }).join('');
-    }
-    return h + '</div>';
+      <div class="panel"><h3 style="margin:0 0 4px">Pläne A und B zurücksetzen</h3><div class="mut" style="font-size:13.5px;margin-bottom:8px">Entfernt dauerhaft getauschte Übungen in den Plänen.</div><button class="btn" data-kr="resetSwaps" ${Object.keys(SW()).length ? '' : 'disabled'}>${Object.keys(SW()).length} Tausch${Object.keys(SW()).length === 1 ? '' : 'e'} zurücksetzen</button></div>`;
+    return h;
   }
 
   /* ================= Dialoge (Pedalwerk-Dialog #mGen) ================= */
-  const pickList = (items, act) => items.map(e => `<div class="kr-opt" data-kr="${act}" data-id="${e.id}"><div><b>${esc(e.name)}</b><div class="mut" style="font-size:13px">${esc(e.equip)} · ${GRP[e.g]}</div></div></div>`).join('');
-  function swapSheet(bi, si) {
-    const blk = D.blocks[bi], cur = EX[blk.slots[si].ex], same = LIB.filter(e => e.pat === cur.pat && e.id !== cur.id && e.type === cur.type), other = LIB.filter(e => !(e.pat === cur.pat && e.type === cur.type));
-    openGen(`<h3>${esc(cur.name)} ersetzen</h3><div class="mut" style="margin-bottom:6px">Ähnliche Übungen (${PATL[cur.pat]})</div>
-      ${PLANS[D.plan] && !blk.extra ? '<label class="row" style="gap:8px;margin:6px 0"><input type="checkbox" id="krPersist"> Dauerhaft im Plan übernehmen</label>' : ''}
-      <div data-sw="${bi}:${si}">${pickList(same, 'doswap') || '<div class="mut">Keine ähnlichen Übungen.</div>'}<details><summary style="padding:8px 0;font-weight:600">Alle anderen Übungen</summary>${pickList(other, 'doswap')}</details></div>
-      <button class="btn kr-wide" data-kr="close">Abbrechen</button>`);
+  function gen(html) { openGen(html); anims(document.getElementById('genBody')); }
+  // Übungsauswahl für: Zusatzübung (extra), Tausch im Training (swap), Planeditor hinzufügen (edadd) / ändern (edswap)
+  let PICK = null, PICKALL = false, PICKQ = '';
+  const opt = e => `<div class="kr-opt" data-kr="pick" data-id="${e.id}"><div><b>${esc(e.name)}</b>${e.own ? ' <span class="kr-pill">eigene</span>' : ''}<div class="mut" style="font-size:13px">${esc(e.equip)} · ${GRP[e.g] || ''}${e.side ? ' · pro Seite' : ''}${animOf(e) ? ' · ▶' : ''}</div></div></div>`;
+  function pickCur() { if (!PICK) return null; if (PICK.mode === 'swap') return EX[D.blocks[PICK.b].slots[PICK.s].ex]; if (PICK.mode === 'edswap') return EX[ED.p.blocks[PICK.b].slots[PICK.s].ex]; return null; }
+  function pickListHtml() {
+    const cur = pickCur(), q = PICKQ.trim().toLowerCase();
+    let L = exAll().filter(e => (PICKALL || canDo(e)) && (!cur || e.id !== cur.id));
+    if (q) L = L.filter(e => (e.name + ' ' + e.equip + ' ' + (GRP[e.g] || '')).toLowerCase().includes(q));
+    let h = '';
+    if (cur && !q) { const same = L.filter(e => e.pat === cur.pat && e.type === cur.type); if (same.length) h += `<div class="kr-gh">Ähnlich (${PATL[cur.pat] || ''})</div>` + same.map(opt).join(''); }
+    for (const g of Object.keys(GRP)) { const items = L.filter(e => e.g === g); if (items.length) h += `<div class="kr-gh">${GRP[g]}</div>` + items.map(opt).join(''); }
+    return h || '<div class="mut" style="padding:8px 0">Keine passende Übung.</div>';
   }
-  const extraSheet = () => openGen(`<h3>Zusatzübung wählen</h3><input class="f" type="search" placeholder="Suchen …" data-kin="exq" style="margin:6px 0;text-align:left"><div id="krExList">${pickList(LIB, 'doextra')}</div><button class="btn kr-wide" data-kr="close">Abbrechen</button>`);
+  function pickSheet(mode, b, s) {
+    PICK = { mode, b, s }; PICKQ = '';
+    const cur = pickCur(), persist = mode === 'swap' && PLANS[D.plan] && !D.blocks[b].extra;
+    gen(`<h3>${cur ? esc(cur.name) + ' ersetzen' : 'Übung wählen'}</h3>
+      ${persist ? '<label class="row" style="gap:8px;margin:6px 0"><input type="checkbox" id="krPersist"> Dauerhaft im Plan übernehmen</label>' : ''}
+      <input class="f" type="search" placeholder="Suchen …" data-kin="pickq" style="margin:6px 0;text-align:left">
+      ${myGear().length ? `<label class="row mut" style="gap:8px;margin:2px 0 6px;font-size:13px"><input type="checkbox" data-kin="pickall" ${PICKALL ? 'checked' : ''}> auch Übungen für Geräte zeigen, die du nicht angehakt hast</label>` : ''}
+      <div id="krPickList" class="kr-scroll">${pickListHtml()}</div>
+      <div class="row" style="gap:8px;margin-top:10px;flex-wrap:wrap"><button class="btn" data-kr="newEx">+ Eigene Übung anlegen</button><button class="btn" data-kr="close">Abbrechen</button></div>`);
+  }
+  function doPick(id) {
+    const P = PICK; PICK = null; if (!P) return;
+    if (P.mode === 'extra') { if (!D) return; addExtra(D, id); saveDraft(); closeGen(); render(); setTimeout(() => window.scrollTo(0, document.body.scrollHeight), 50); return; }
+    if (P.mode === 'swap') {
+      if (!D) return; const blk = D.blocks[P.b], ps = document.getElementById('krPersist');
+      blk.slots[P.s] = normSlot(Object.assign({}, blk.slots[P.s], { ex: id }), blk.kind); delete blk.slots[P.s].target;
+      if (blk.kind === 'superset') blk.slots[P.s].target = tgt(blk.slots[P.s]);
+      if (ps && ps.checked) { SW()[D.plan + ':' + blk.id + ':' + P.s] = id; commit(); }
+      const sg = suggest(blk.slots[P.s]);
+      if (blk.kind === 'superset') blk.rounds.forEach((rd, ri) => { if (!rd.done) rd.vals[P.s] = prefill(blk.slots[P.s], ri, sg); }); else blk.result.w[id] = sg.w === '' ? '' : String(sg.w).replace('.', ',');
+      saveDraft(); closeGen(); render(); return;
+    }
+    if (!ED) return;
+    const b = ED.p.blocks[P.b];
+    if (P.mode === 'edadd') b.slots.push(normSlot({ ex: id }, b.kind));
+    else if (P.mode === 'edswap') { const old = b.slots[P.s], n = { ex: id }; if (EX[old.ex].type === EX[id].type) for (const k of ['lo', 'hi', 'secs', 'per']) if (old[k] != null) n[k] = old[k]; b.slots[P.s] = normSlot(n, b.kind); }
+    closeGen(); render();
+  }
+  // Eigene Übung anlegen / bearbeiten
+  const EQUIPS = ['Körpergewicht', 'KH', 'KH + Bank', 'Langhantel', 'Langhantel + Bank', 'Kettlebell', 'KH / Kettlebell', 'Band', 'Bank', 'Klimmzugstange', 'Springseil'];
+  function exForm(id) {
+    const e = id ? OWN().find(x => x.id === id) : { name: '', g: 'BR', pat: 'push', equip: 'Körpergewicht', type: 'reps', side: false, step: 2, cue: '', anim: '' };
+    if (!e) return;
+    const sel = (sid, obj, v) => `<select class="f" id="${sid}" style="text-align:left">${Object.entries(obj).map(([k, l]) => `<option value="${k}"${k === v ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
+    const AL = window.KRANIM ? KRANIM.list : [];
+    gen(`<h3>${id ? 'Übung bearbeiten' : 'Eigene Übung'}</h3><div class="kr-form">
+      <label>Name<input class="f" id="kxN" value="${esc(e.name)}" placeholder="z. B. Hip Hinge mit Band" style="text-align:left"></label>
+      <label>Muskelgruppe${sel('kxG', GRP, e.g)}</label>
+      <label>Bewegungsmuster<span class="mut" style="font-size:12px"> (für „ähnliche Übungen“ beim Tauschen)</span>${sel('kxP', PATL, e.pat)}</label>
+      <label>Gerät<input class="f" id="kxE" list="krEquipL" value="${esc(e.equip)}" style="text-align:left"><datalist id="krEquipL">${EQUIPS.map(x => `<option value="${x}">`).join('')}</datalist></label>
+      <label>Erfassung${sel('kxT', { wr: 'Gewicht × Wiederholungen', reps: 'Nur Wiederholungen', hold: 'Zeit halten (Sekunden)' }, e.type)}</label>
+      <div class="row" style="gap:14px;flex-wrap:wrap;align-items:flex-end"><label class="kr-n">Gewichtsschritt (kg)<input class="f" id="kxS" inputmode="decimal" value="${String(e.step).replace('.', ',')}" style="width:80px"></label>
+        <label class="row" style="gap:8px"><input type="checkbox" id="kxSd" ${e.side ? 'checked' : ''}> pro Seite (einseitig)</label></div>
+      <label>Ausführungshinweis<input class="f" id="kxC" value="${esc(e.cue)}" placeholder="optional, kurz" style="text-align:left"></label>
+      <label>Animation<select class="f" id="kxA" style="text-align:left"><option value="">keine</option>${AL.map(([k, l]) => `<option value="${k}"${k === e.anim ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
+      <div class="kr-anim big" id="kxPrev" ${e.anim ? `data-anim="${e.anim}" data-tool="${toolOf(e)}"` : 'style="display:none"'}></div></div>
+      <div class="row" style="gap:8px;margin-top:12px"><button class="btn pri" data-kr="exSave" data-id="${id || ''}">Speichern</button><button class="btn" data-kr="close">Abbrechen</button></div>`);
+  }
+  function exPreview() {
+    const a = $('#kxA'), p = $('#kxPrev'); if (!a || !p) return;
+    if (!a.value) { p.style.display = 'none'; p.removeAttribute('data-anim'); p.innerHTML = ''; return; }
+    p.style.display = ''; p.dataset.anim = a.value; p.dataset.tool = toolOf({ equip: $('#kxE').value }); anims(p.parentNode);
+  }
+  function exSave(id) {
+    const name = $('#kxN').value.trim(); if (!name) { toast('Bitte einen Namen eingeben'); return; }
+    const o = { id: id || 'c_' + uid(), own: 1, name, g: $('#kxG').value, pat: $('#kxP').value, equip: $('#kxE').value.trim() || 'Körpergewicht', type: $('#kxT').value,
+      side: $('#kxSd').checked, step: num($('#kxS').value) || 2, cue: $('#kxC').value.trim(), anim: $('#kxA').value, loaded: false, w0: '', t: Date.now() };
+    const L = OWN(), i = L.findIndex(x => x.id === o.id);
+    if (i >= 0) L[i] = o; else L.push(o);
+    commit(); toast('Übung gespeichert');
+    if (PICK) doPick(o.id); else { closeGen(); render(); }
+  }
   function libSheet(id) {
     const e = EX[id], l = lastRows(id), b = bestE1(id);
-    openGen(`<h3>${esc(e.name)}</h3><div class="mut">${GRP[e.g]} · ${esc(e.equip)}${e.side ? ' · pro Seite' : ''}</div>${e.cue ? `<p>${esc(e.cue)}</p>` : ''}
-      <div class="mut">${l ? 'Zuletzt ' + dateDE(l.ses.date) + ': ' + esc(suggest({ ex: id }).lastTxt.replace(/^[^:]*: /, '')) : 'Noch nicht trainiert.'}</div>${b ? `<div class="mut">Bester geschätzter 1RM: ${fmt(b)} kg</div>` : ''}
-      <button class="btn kr-wide" data-kr="close">Schließen</button>`);
+    gen(`<h3>${esc(e.name)}</h3>${thumb(e, true)}<div class="mut">${GRP[e.g] || ''} · ${esc(e.equip)}${e.side ? ' · pro Seite' : ''}</div>${e.cue ? `<p style="margin:8px 0">${esc(e.cue)}</p>` : ''}
+      ${animOf(e) ? '<div class="mut" style="font-size:12px">Schematische Darstellung des Bewegungsablaufs – Technikhinweis beachten.</div>' : ''}
+      <div class="mut" style="margin-top:6px">${l ? 'Zuletzt ' + dateDE(l.ses.date) + ': ' + esc(suggest({ ex: id }).lastTxt.replace(/^[^:]*: /, '')) : 'Noch nicht trainiert.'}</div>${b ? `<div class="mut">Bester geschätzter 1RM: ${fmt(b)} kg</div>` : ''}
+      <div class="row" style="gap:8px;margin-top:12px;flex-wrap:wrap">${e.own ? `<button class="btn" data-kr="exEdit" data-id="${e.id}">Bearbeiten</button><button class="btn" style="color:var(--bad)" data-kr="exDel" data-id="${e.id}">Löschen</button>` : ''}<button class="btn pri" data-kr="close" style="margin-left:auto">Schließen</button></div>`);
   }
   // Anstrengung nach Foster abfragen (beim Beenden und zum Nachtragen im Verlauf)
   let RPEFOR = null;
@@ -417,7 +703,7 @@
       <div class="row" style="gap:8px;margin-top:12px"><button class="btn pri" id="krRpeOk" data-kr="rpeOk" ${cur == null ? 'disabled' : ''}>${btn}</button><button class="btn" data-kr="close">Zurück</button></div>`);
     $('#genBody').dataset.rpe = cur == null ? '' : cur; auTxt();
   }
-  function auTxt() { const r = $('#genBody').dataset.rpe, m = num($('#krDur') && $('#krDur').value), el = $('#krAu'); if (el) el.textContent = r !== '' && m ? `Belastung ${fmt(+r * m, 0)} AU` : ''; }
+  function auTxt() { const r = $('#genBody').dataset.rpe, m = num($('#krDur') && $('#krDur').value), el = $('#krAu'); if (el) el.textContent = r !== '' && r != null && m ? `Belastung ${fmt(+r * m, 0)} AU` : ''; }
   function finishDraft() {
     const mins = Math.max(1, Math.round((Date.now() - D.start) / 60000));
     if (!draftRows(D, mins).length) { toast('Noch nichts eingetragen'); return; }
@@ -427,7 +713,7 @@
     const d = D; d.end = Date.now();
     const rows = draftRows(d, mins), prs = [];
     [...new Set(rows.map(r => r.uebung_id))].forEach(id => { const best = Math.max(0, ...rows.filter(r => r.uebung_id === id).map(r => e1rm(r.gewicht_kg, r.wdh) || 0)), old = bestE1(id, d.id); if (best > 0 && old > 0 && best > old + .05) prs.push(EX[id].name); });
-    SES().push({ id: d.id, date: d.date, plan: d.plan, start: d.start, end: d.end, dur: mins, rpe, rows });
+    SES().push({ id: d.id, date: d.date, plan: d.plan, pname: d.pname, start: d.start, end: d.end, dur: mins, rpe, rows });
     D = null; saveDraft(); commit(); wake(false); REST = null; restTick();
     VIEW = 'train'; render();
     const vol = rows.reduce((a, r) => a + (+r.volumen_kg || 0), 0);
@@ -446,34 +732,46 @@
     if (kind === 'w' || kind === 'r') for (let i = r + 1; i < blk.rounds.length; i++) if (!blk.rounds[i].done) { blk.rounds[i].vals[s][kind] = t.value; const inp = document.querySelector(`input[data-kin="${kind}"][data-b="${b}"][data-r="${i}"][data-s="${s}"]`); if (inp) inp.value = t.value; }
     saveDraft();
   }
+  const mv = (arr, i, d) => { const j = i + d; if (j < 0 || j >= arr.length) return; [arr[i], arr[j]] = [arr[j], arr[i]]; };
   document.addEventListener('click', ev => {
     const t = ev.target.closest('[data-kr]'); if (!t || !t.closest('#krBody,#genBody')) return;
-    const a = t.dataset.kr, d = D, B = () => d.blocks[+t.dataset.b];
+    const a = t.dataset.kr, d = D, B = () => d.blocks[+t.dataset.b], EB = () => ED.p.blocks[+t.dataset.b];
     switch (a) {
-      case 'nav': VIEW = t.dataset.v; render(); window.scrollTo(0, 0); break;
-      case 'start': D = newDraft(t.dataset.p); saveDraft(); wake(true); kbeep(0); render(); window.scrollTo(0, 0); break;
-      case 'startFree': D = newFree(); saveDraft(); wake(true); render(); extraSheet(); break;
+      case 'nav': if (VIEW === 'edit' && t.dataset.v === 'train') break; VIEW = t.dataset.v; render(); window.scrollTo(0, 0); break;
+      case 'start': if (!planOf(t.dataset.p)) break; D = newDraft(t.dataset.p); saveDraft(); wake(true); kbeep(0); VIEW = 'train'; render(); window.scrollTo(0, 0); break;
+      case 'startFree': D = newFree(); saveDraft(); wake(true); VIEW = 'train'; render(); pickSheet('extra'); break;
+      case 'newPlan': ED = { p: newPlanFrom(null), isNew: true }; ED.p.blocks.push(newBlock('superset')); VIEW = 'edit'; render(); window.scrollTo(0, 0); break;
+      case 'copyPlan': ED = { p: newPlanFrom(t.dataset.p), isNew: true }; VIEW = 'edit'; render(); window.scrollTo(0, 0); break;
+      case 'editPlan': { const p = planOf(t.dataset.p); if (!p) break; ED = { p: JSON.parse(JSON.stringify(p)), isNew: false }; VIEW = 'edit'; render(); window.scrollTo(0, 0); break; }
+      case 'bAdd': ED.p.blocks.push(newBlock(t.dataset.k)); render(); break;
+      case 'bUp': mv(ED.p.blocks, +t.dataset.b, -1); render(); break;
+      case 'bDn': mv(ED.p.blocks, +t.dataset.b, 1); render(); break;
+      case 'bDel': armBtn(t, 'Block entfernen?', () => { ED.p.blocks.splice(+t.dataset.b, 1); render(); }); break;
+      case 'sUp': mv(EB().slots, +t.dataset.s, -1); render(); break;
+      case 'sDn': mv(EB().slots, +t.dataset.s, 1); render(); break;
+      case 'sDel': EB().slots.splice(+t.dataset.s, 1); render(); break;
+      case 'edadd': pickSheet('edadd', +t.dataset.b); break;
+      case 'edswap': pickSheet('edswap', +t.dataset.b, +t.dataset.s); break;
+      case 'edSave': edSave(); break;
+      case 'edCancel': ED = null; VIEW = 'train'; render(); window.scrollTo(0, 0); break;
+      case 'edDel': armBtn(t, 'Wirklich löschen?', () => { S.kPlans = MYPL().filter(p => p.id !== ED.p.id); Object.keys(SW()).forEach(k => { if (k.startsWith(ED.p.id + ':')) delete SW()[k]; }); commit(); ED = null; VIEW = 'train'; render(); toast('Training gelöscht'); }); break;
       case 'finish': finishDraft(); break;
       case 'discard': armBtn(t, 'Wirklich verwerfen?', () => { D = null; saveDraft(); wake(false); REST = null; restTick(); render(); }); break;
       case 'round': { const blk = B(), rd = blk.rounds[+t.dataset.r]; rd.done = !rd.done; saveDraft(); if (rd.done) restStart(blk.rest); else { REST = null; restTick(); } render(); break; }
       case 'addSet': { const blk = B(), last = blk.rounds[blk.rounds.length - 1]; blk.rounds.push({ done: false, vals: last.vals.map(v => Object.assign({}, v)) }); saveDraft(); render(); break; }
       case 'delBlock': armBtn(t, 'Wirklich entfernen?', () => { d.blocks.splice(+t.dataset.b, 1); saveDraft(); render(); }); break;
-      case 'swap': swapSheet(+t.dataset.b, +t.dataset.s); break;
-      case 'doswap': {
-        const [bi, si] = t.closest('[data-sw]').dataset.sw.split(':').map(Number), blk = d.blocks[bi], exId = t.dataset.id, ps = document.getElementById('krPersist');
-        blk.slots[si].ex = exId; if (ps && ps.checked) { SW()[d.plan + ':' + blk.id + ':' + si] = exId; commit(); }
-        const sg = suggest(blk.slots[si]);
-        if (blk.kind === 'superset') blk.rounds.forEach((rd, ri) => { if (!rd.done) rd.vals[si] = prefill(blk.slots[si], ri, sg); }); else blk.result.w[exId] = sg.w === '' ? '' : String(sg.w).replace('.', ',');
-        saveDraft(); closeGen(); render(); break; }
-      case 'extra': extraSheet(); break;
-      case 'doextra': addExtra(d, t.dataset.id); saveDraft(); closeGen(); render(); setTimeout(() => window.scrollTo(0, document.body.scrollHeight), 50); break;
+      case 'swap': pickSheet('swap', +t.dataset.b, +t.dataset.s); break;
+      case 'extra': pickSheet('extra'); break;
+      case 'pick': doPick(t.dataset.id); break;
+      case 'newEx': if (!t.closest('#genBody')) PICK = null; exForm(null); break;
+      case 'exEdit': exForm(t.dataset.id); break;
+      case 'exSave': exSave(t.dataset.id); break;
+      case 'exDel': armBtn(t, 'Wirklich löschen?', () => { S.kEx = OWN().filter(x => x.id !== t.dataset.id); commit(); closeGen(); render(); toast('Übung gelöscht'); }); break;
       case 'tstart': { const blk = B(); blk.timer = { running: true, start: Date.now() }; LASTMIN[+t.dataset.b] = undefined; kbeep(1, true); saveDraft(); render(); break; }
       case 'tstop': { const blk = B(), el = Date.now() - blk.timer.start; blk.timer.running = false; if (blk.kind === 'emom') blk.result.n = Math.min(blk.minutes, Math.floor(el / 60000)); blk.timer.done = true; saveDraft(); render(); break; }
       case 'treset': B().timer = null; saveDraft(); render(); break;
       case 'plus': { const blk = B(); blk.result.n++; if (blk.kind === 'emom') blk.result.n = Math.min(blk.minutes, blk.result.n); saveDraft(); render(); break; }
       case 'minus': { const blk = B(); blk.result.n = Math.max(0, blk.result.n - 1); saveDraft(); render(); break; }
-      case 'restAdd': if (REST) { REST.end += 15000; REST.total += 15; REST.fired = false; } break;
-      case 'restSkip': REST = null; restTick(); break;
       case 'histopen': HISTOPEN = HISTOPEN === t.dataset.id ? null : t.dataset.id; render(); break;
       case 'histdel': armBtn(t, 'Wirklich löschen?', () => { S.kraft = SES().filter(s => s.id !== t.dataset.id); commit(); render(); }); break;
       case 'rpeEdit': { const s = SES().find(x => x.id === t.dataset.id); if (!s) break; RPEFOR = { id: s.id }; rpeSheet(s.dur || (s.rows[0] && s.rows[0].dauer_min) || 45, s.rpe ?? null, 'Anstrengung der Einheit', 'Übernehmen'); break; }
@@ -490,20 +788,27 @@
       case 'imp': document.getElementById('krImpF').click(); break;
       case 'hbLocal': { const hb = hbLocal(); if (hb) { const n = importSessions(hb.j); render(); toast(n + ' Einheiten übernommen'); } break; }
       case 'resetSwaps': S.kSwaps = {}; commit(); render(); toast('Pläne zurückgesetzt'); break;
-      case 'libinfo': libSheet(t.dataset.id); break;
-      case 'close': closeGen(); break;
+      case 'libinfo': if (!t.closest('#genBody')) PICK = null; libSheet(t.dataset.id); break;
+      case 'close': PICK = null; closeGen(); break;
     }
   });
   document.addEventListener('input', ev => {
-    const t = ev.target; if (!t.dataset || !t.dataset.kin || !t.closest('#krBody,#genBody')) { if (t.id === 'krDur') auTxt(); return; }
-    const k = t.dataset.kin;
+    const t = ev.target; if (!t.dataset) return;
+    if (t.id === 'krDur') { auTxt(); return; }
+    if (t.dataset.ed && ED && t.closest('#krBody')) { if (t.tagName !== 'SELECT') edSet(t); return; }
+    const k = t.dataset.kin; if (!k || !t.closest('#krBody,#genBody')) return;
     if (k === 'w' || k === 'r' || k === 's' || k === 'bw') setVal(t);
-    else if (k === 'exq') { const q = t.value.trim().toLowerCase(); $('#krExList').innerHTML = pickList(LIB.filter(e => !q || e.name.toLowerCase().includes(q) || e.equip.toLowerCase().includes(q)), 'doextra'); }
-    else if (k === 'libq') { LIBQ = t.value; const pos = t.selectionStart; render(); const n = document.querySelector('input[data-kin="libq"]'); if (n) { n.focus(); n.setSelectionRange(pos, pos); } }
+    else if (k === 'pickq') { PICKQ = t.value; $('#krPickList').innerHTML = pickListHtml(); }
+    else if (k === 'libq') { LIBQ = t.value; const l = $('#krLib'); if (l) l.innerHTML = libList(libFiltered()); }
   });
   document.addEventListener('change', ev => {
-    const t = ev.target;
-    if (t.dataset && t.dataset.kin === 'statex') { STAT.ex = t.value; render(); }
+    const t = ev.target; if (!t.dataset) return;
+    if (t.dataset.ed === 'kind' && ED) { const b = ED.p.blocks[+t.dataset.b]; b.kind = t.value; b.slots.forEach(s => normSlot(s, b.kind)); render(); return; }
+    if (t.dataset.ed && ED) { edSet(t); if (['rounds', 'rest', 'minutes', 'lo', 'hi', 'secs', 'per'].includes(t.dataset.ed)) t.value = (t.dataset.s != null ? ED.p.blocks[+t.dataset.b].slots[+t.dataset.s] : ED.p.blocks[+t.dataset.b])[t.dataset.ed] ?? ''; return; }
+    if (t.dataset.kin === 'statex') { STAT.ex = t.value; render(); }
+    if (t.dataset.kin === 'pickall') { PICKALL = t.checked; $('#krPickList').innerHTML = pickListHtml(); }
+    if (t.dataset.kin === 'gear') { const G = new Set(myGear()); if (t.checked) G.add(t.value); else G.delete(t.value); S.kGear = GEAR.map(g => g[0]).filter(k => G.has(k)); commit(); render(); }
+    if (t.id === 'kxA' || t.id === 'kxE') exPreview();
     if (t.id === 'krImpF' && t.files[0]) {
       const fr = new FileReader(); fr.onload = () => { try { const n = importSessions(JSON.parse(fr.result)); render(); toast(n + ' Einheiten übernommen'); } catch (e) { toast('Datei nicht lesbar'); } };
       fr.readAsText(t.files[0]); t.value = '';
@@ -517,9 +822,10 @@
 .kr-round{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:8px 0;background:var(--panel2)}
 .kr-round.done{border-color:#9ad3b3;background:#eaf7ef}
 .kr-slot{padding:8px 0;border-top:1px solid var(--line)}.kr-round .kr-slot:nth-child(2){border-top:0}
+.kr-sh{display:flex;gap:10px;align-items:flex-start}
 .kr-nm{font-weight:700;cursor:pointer}.kr-nm u{text-decoration:none;color:var(--acc2);font-size:12px;margin-left:6px}
 .kr-inp{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-top:6px}.kr-inp.one{grid-template-columns:1fr}
-.kr-inp input.f,#krBody .kr-step+*{font-size:17px}.kr-inp input.f{text-align:center;min-height:42px}
+.kr-inp input.f{text-align:center;min-height:42px;font-size:17px}
 .kr-lbl{font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:.4px;margin-bottom:2px}
 .kr-big{font-size:54px;font-weight:800;text-align:center;font-variant-numeric:tabular-nums;margin:6px 0}
 .kr-task{text-align:center;font-size:18px;font-weight:700;color:var(--acc2);min-height:26px}
@@ -528,10 +834,18 @@
 .kr-pill{display:inline-block;font-size:12px;padding:2px 8px;border-radius:99px;background:var(--panel2);border:1px solid var(--line);color:var(--mut)}
 .kr-pill.up{color:var(--ok);border-color:#9ad3b3;background:#eaf7ef}
 .kr-opt{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 4px;border-bottom:1px solid var(--line);cursor:pointer}.kr-opt:hover{background:var(--panel2)}
+.kr-gh{margin:12px 0 2px;text-transform:uppercase;letter-spacing:.5px;font-size:12px;color:var(--mut)}
+.kr-scroll{max-height:55vh;overflow:auto;-webkit-overflow-scrolling:touch}
 .kr-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-bottom:14px}
 .kr-rpe{display:grid;grid-template-columns:repeat(auto-fill,minmax(82px,1fr));gap:6px;margin:12px 0}
 .kr-rpe .btn{flex-direction:column;justify-content:center;gap:0;min-height:58px;padding:6px}.kr-rpe .btn small{font-weight:400;font-size:11px;line-height:1.2;text-align:center}
 .kr-rpe .btn.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.kr-anim{width:84px;height:76px;flex:none;background:var(--panel2);border:1px solid var(--line);border-radius:10px;cursor:pointer;overflow:hidden}
+.kr-anim.big{width:100%;max-width:380px;height:auto;aspect-ratio:140/126;cursor:default;margin:8px auto;display:block}
+.kr-thumbs{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.kr-form{display:grid;gap:10px}.kr-form label{display:grid;gap:4px;font-size:13.5px;color:var(--mut)}.kr-form label.row{display:flex}
+.kr-n{display:grid;gap:3px;font-size:12.5px;color:var(--mut)}.kr-n input.f{text-align:center}
+.kr-eslot{border:1px solid var(--line);border-radius:12px;padding:8px 10px;margin:8px 0;background:var(--panel2)}
 #krRest{position:fixed;left:50%;transform:translateX(-50%);bottom:16px;width:min(560px,calc(100% - 20px));background:var(--acc);color:#fff;border-radius:14px;padding:10px 12px;display:none;align-items:center;gap:10px;z-index:80;box-shadow:0 8px 24px rgba(0,0,0,.25)}
 #krRest .t{font-size:26px;font-weight:800;min-width:74px;font-variant-numeric:tabular-nums}#krRest .bar{flex:1;height:6px;background:rgba(255,255,255,.3);border-radius:3px;overflow:hidden}#krRest .bar i{display:block;height:100%;background:#fff;width:100%}
 #krRest button{background:rgba(0,0,0,.18);color:#fff;border:0;border-radius:8px;padding:7px 11px;font-weight:700;cursor:pointer}`;
