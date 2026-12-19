@@ -189,15 +189,18 @@
   /* ================= Gewichte-Inventar und Workout nach Bedingungen ================= */
   // Standard: die vorhandenen Gewichte (Langhanteln 35/32 kg fest, verstellbare Kurzhanteln 2–18 kg ×2, KH 7,5 kg ×2, KH 15 kg, KB 8 kg ×2, KB 12 kg)
   const INV0 = [{ id: 'lh35', k: 'LH', kg: 35, n: 1 }, { id: 'lh32', k: 'LH', kg: 32, n: 1 }, { id: 'khv', k: 'KHV', min: 2, max: 18, step: 2, n: 2 },
-    { id: 'kh75', k: 'KH', kg: 7.5, n: 2 }, { id: 'kh15', k: 'KH', kg: 15, n: 1 }, { id: 'kb8', k: 'KB', kg: 8, n: 2 }, { id: 'kb12', k: 'KB', kg: 12, n: 1 }];
-  const INV = () => S.kInv || INV0;
+    { id: 'kh1', k: 'KH', kg: 1, n: 2 }, { id: 'kh25', k: 'KH', kg: 2.5, n: 2 }, { id: 'kh75', k: 'KH', kg: 7.5, n: 2 }, { id: 'kh15', k: 'KH', kg: 15, n: 1 }, { id: 'kb8', k: 'KB', kg: 8, n: 2 }, { id: 'kb12', k: 'KB', kg: 12, n: 1 }];
+  const INV = () => {
+    if (S.kInv && !S.kInvM1) { S.kInvM1 = 1; ['kh25', 'kh1'].forEach(id => { if (!S.kInv.some(i => i.id === id)) { const d = INV0.find(i => i.id === id), at = S.kInv.findIndex(i => i.id === 'kh75'); S.kInv.splice(at < 0 ? S.kInv.length : at, 0, Object.assign({}, d)); } }); }
+    return S.kInv || INV0;
+  };
   const kgS = v => (+v).toLocaleString('de-DE', { maximumFractionDigits: 2 });
   function invLabel(i) {
     const n = (i.n || 1) > 1 ? ` (${i.n}×)` : '';
     if (i.k === 'KHV') return `Kurzhanteln ${kgS(i.min)}–${kgS(i.max)} kg verstellbar${n}`;
     return `${i.k === 'KH' ? ((i.n || 1) > 1 ? 'Kurzhanteln' : 'Kurzhantel') : i.k === 'KB' ? ((i.n || 1) > 1 ? 'Kettlebells' : 'Kettlebell') : 'Langhantel'} ${kgS(i.kg)} kg${n}`;
   }
-  const PRESETS = [['Nur 7,5-kg-Kurzhanteln', ['kh75']], ['Nur 8-kg-Kettlebells', ['kb8']], ['7,5-kg-Hanteln + 8-kg-Kettlebells', ['kh75', 'kb8']],
+  const PRESETS = [['Nur 7,5-kg-Kurzhanteln', ['kh75']], ['Nur 8-kg-Kettlebells', ['kb8']], ['Leichte Hanteln 1 + 2,5 kg', ['kh1', 'kh25']], ['7,5-kg-Hanteln + 8-kg-Kettlebells', ['kh75', 'kb8']],
     ['Kettlebells 8 + 12 kg', ['kb8', 'kb12']], ['Verstellbare Kurzhanteln', ['khv']], ['Kurzhantel 15 kg + Kettlebell 12 kg', ['kh15', 'kb12']],
     ['Langhantel + Kettlebell 12 kg', ['lh35', 'lh32', 'kb12']], ['Ohne Gewichte', []], ['Alles verfügbar', null]];
   function presetList() {
@@ -390,7 +393,13 @@
   function weekStart(ds) { const d = new Date(ds + 'T12:00:00'); d.setDate(d.getDate() - (d.getDay() + 6) % 7); return isoDate(d.getTime()); }
   function isoWeek(ds) { const d = new Date(ds + 'T12:00:00'); d.setDate(d.getDate() + 3 - ((d.getDay() + 6) % 7)); const w1 = new Date(d.getFullYear(), 0, 4); return 1 + Math.round(((d - w1) / 864e5 - 3 + ((w1.getDay() + 6) % 7)) / 7); }
   const dateDE = ds => new Date(ds + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' });
-  const SES = () => (S.kraft || (S.kraft = []));
+  const SES = () => (S.kraft || (S.kraft = []));   // alle Einheiten aller Personen
+  // Personen: Namen in S.kUsers (abgeglichen); wer gerade trainiert, merkt sich jedes Gerät selbst. Einheiten ohne u gehören zur ersten Person (u1).
+  const UKEY = 'pedalwerk_kraft_user';
+  const KU = () => S.kUsers && S.kUsers.length ? S.kUsers : [{ id: 'u1', name: 'Ich' }];
+  function CU() { let u = null; try { u = localStorage.getItem(UKEY); } catch (e) { } return KU().some(x => x.id === u) ? u : KU()[0].id; }
+  const uName = id => (KU().find(x => x.id === id) || {}).name || '';
+  const MY = () => SES().filter(s => (s.u || 'u1') === CU());   // Einheiten der aktuellen Person
   const SW = () => (S.kSwaps || (S.kSwaps = {}));
   const sesName = s => s.plan === 'Frei' ? 'Freies Training' : (planOf(s.plan) || {}).name || s.pname || s.plan;
   const loadOf = s => s.rpe != null && s.dur ? s.rpe * s.dur : null;
@@ -398,14 +407,18 @@
   const anims = root => { if (window.KRANIM && root) KRANIM.scan(root); };
 
   /* ================= Speicher ================= */
-  const DKEY = 'pedalwerk_kraft_draft';
+  // laufendes Training je Person (so können zwei abwechselnd am selben Gerät trainieren)
+  const DKEY0 = 'pedalwerk_kraft_draft', dkey = () => CU() === 'u1' ? DKEY0 : DKEY0 + '_' + CU();
   let D = null;
-  try { D = JSON.parse(localStorage.getItem(DKEY) || 'null'); } catch (e) { D = null; }
-  function saveDraft() { try { if (D) localStorage.setItem(DKEY, JSON.stringify(D)); else localStorage.removeItem(DKEY); } catch (e) { toast('Speichern fehlgeschlagen'); } }
+  function loadDraft() { try { D = JSON.parse(localStorage.getItem(dkey()) || 'null'); } catch (e) { D = null; } }
+  loadDraft();
+  function saveDraft() { try { if (D) localStorage.setItem(dkey(), JSON.stringify(D)); else localStorage.removeItem(dkey()); } catch (e) { toast('Speichern fehlgeschlagen'); } }
+  const draftOf = id => { try { return !!localStorage.getItem(id === 'u1' ? DKEY0 : DKEY0 + '_' + id); } catch (e) { return false; } };
+  function setUser(id) { saveDraft(); try { localStorage.setItem(UKEY, id); } catch (e) { } loadDraft(); REST = null; GEN.plan = null; STAT.ex = null; if (D && D.blocks) wake(true); }
   function commit() { save(); }   // Pedalwerk-Speichern: Backup-Spiegel, Dropbox-Abgleich
 
   /* ================= Historie / Progression ================= */
-  const sessionsDesc = ex => SES().filter(s => s.id !== ex).sort((a, b) => (b.start || 0) - (a.start || 0));
+  const sessionsDesc = ex => MY().filter(s => s.id !== ex).sort((a, b) => (b.start || 0) - (a.start || 0));
   function lastRows(exId, ex) { for (const s of sessionsDesc(ex)) { const r = s.rows.filter(x => x.uebung_id === exId); if (r.length) return { ses: s, rows: r }; } return null; }
   function suggest(slot) {
     const ex = EX[slot.ex], last = lastRows(slot.ex), out = { w: slot.w || ex.w0 || '', up: false, lastTxt: '', lastReps: [], lastSecs: [] };
@@ -422,7 +435,7 @@
     out.lastTxt = dateDE(last.ses.date) + ': ' + out.lastTxt;
     return out;
   }
-  function bestE1(exId, ex) { let b = 0; for (const s of SES()) { if (s.id === ex) continue; for (const r of s.rows) if (r.uebung_id === exId) { const e = e1rm(r.gewicht_kg, r.wdh); if (e && e > b) b = e; } } return b; }
+  function bestE1(exId, ex) { let b = 0; for (const s of MY()) { if (s.id === ex) continue; for (const r of s.rows) if (r.uebung_id === exId) { const e = e1rm(r.gewicht_kg, r.wdh); if (e && e > b) b = e; } } return b; }
 
   /* ================= Entwurf (laufendes Training) ================= */
   function prefill(slot, r, sg) {
@@ -470,12 +483,12 @@
     return rows;
   }
   function toCSV(rows, cols) { const q = v => { if (v == null) return ''; v = String(v); return /[",\n;]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }; return '\ufeff' + [cols.join(',')].concat(rows.map(r => cols.map(c => q(r[c])).join(','))).join('\n') + '\n'; }
-  const allRows = () => SES().slice().sort((a, b) => (a.start || 0) - (b.start || 0)).flatMap(s => s.rows.map(r => Object.assign({}, r, { rpe: s.rpe ?? '', last_au: loadOf(s) ?? '' })));
+  const allRows = () => MY().slice().sort((a, b) => (a.start || 0) - (b.start || 0)).flatMap(s => s.rows.map(r => Object.assign({}, r, { rpe: s.rpe ?? '', last_au: loadOf(s) ?? '' })));
   const exportSets = () => download('hantelbank_saetze.csv', toCSV(allRows(), COLS), 'text/csv');
   function exportLib() { download('hantelbank_uebungen.csv', toCSV(exAll().map(e => ({ uebung_id: e.id, uebung: e.name, muskelgruppe: GRP[e.g], bewegungsmuster: PATL[e.pat], geraet: e.equip, typ: e.type, pro_seite: e.side ? 1 : 0, eigene: e.own ? 1 : 0 })), ['uebung_id', 'uebung', 'muskelgruppe', 'bewegungsmuster', 'geraet', 'typ', 'pro_seite', 'eigene']), 'text/csv'); }
   function importSessions(j) {
     const have = new Map(SES().map(s => [s.id, s])); let n = 0;
-    (j.sessions || []).forEach(s => { if (!s || !s.id || !Array.isArray(s.rows)) return; const o = have.get(s.id); if (!o) { SES().push(s); n++; } else if (o.rpe == null && s.rpe != null) { o.rpe = s.rpe; o.dur = s.dur; } });
+    (j.sessions || []).forEach(s => { if (!s || !s.id || !Array.isArray(s.rows)) return; const o = have.get(s.id); if (!o) { SES().push(Object.assign(s, { u: CU() })); n++; } else if (o.rpe == null && s.rpe != null) { o.rpe = s.rpe; o.dur = s.dur; } });
     Object.entries(j.swaps || {}).forEach(([k, v]) => { if (!SW()[k] && known(v)) SW()[k] = v; });
     commit(); return n;
   }
@@ -547,16 +560,18 @@
     const y = window.scrollY;
     const tabs = [['train', D ? '● Training läuft' : 'Training'], ['hist', 'Verlauf'], ['stat', 'Auswertung'], ['more', 'Übungen & Daten']];
     const cur = VIEW === 'edit' || VIEW === 'gen' ? 'train' : VIEW;
-    el.innerHTML = `<div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:12px">${tabs.map(([k, l]) => `<button class="chip${cur === k ? ' on' : ''}" data-kr="nav" data-v="${k}">${l}</button>`).join('')}</div>`
+    const cu = CU();
+    el.innerHTML = `<div class="row" style="gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px"><span class="mut" style="font-size:13.5px">Person:</span>${KU().map(u => `<button class="chip${u.id === cu ? ' on' : ''}" data-kr="kuSet" data-id="${u.id}">${esc(u.name)}${u.id !== cu && draftOf(u.id) ? ' ●' : ''}</button>`).join('')}<button class="chip" data-kr="kuNew">+ Person</button></div>`
+      + `<div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:12px">${tabs.map(([k, l]) => `<button class="chip${cur === k ? ' on' : ''}" data-kr="nav" data-v="${k}">${l}</button>`).join('')}</div>`
       + (VIEW === 'gen' ? genView() : VIEW === 'edit' && ED ? editView() : VIEW === 'train' || VIEW === 'edit' ? (D ? sessionView() : homeView()) : VIEW === 'hist' ? histView() : VIEW === 'stat' ? statView() : moreView());
     window.scrollTo(0, y); restTick(); anims(el);
   }
 
   const exNames = (k, p) => p.blocks.map(b => b.slots.map((s, i) => EX[SW()[k + ':' + b.id + ':' + i] || s.ex].name).join(' + ')).join(' · ');
   function homeView() {
-    const last = sessionsDesc()[0], next = last && last.plan === 'A' ? 'B' : 'A', wk = weekStart(today()), tw = SES().filter(s => weekStart(s.date) === wk);
+    const last = sessionsDesc()[0], next = last && last.plan === 'A' ? 'B' : 'A', wk = weekStart(today()), tw = MY().filter(s => weekStart(s.date) === wk);
     const au = tw.reduce((a, s) => a + (loadOf(s) || 0), 0);
-    let h = `<div class="mut" style="margin-bottom:10px">${tw.length} Einheit${tw.length === 1 ? '' : 'en'} diese Woche${au ? ` · Belastung ${fmt(au, 0)} AU` : ''} · ${SES().length} insgesamt</div><div class="kr-grid">`;
+    let h = `<div class="mut" style="margin-bottom:10px">${tw.length} Einheit${tw.length === 1 ? '' : 'en'} diese Woche${au ? ` · Belastung ${fmt(au, 0)} AU` : ''} · ${MY().length} insgesamt</div><div class="kr-grid">`;
     for (const k of ['A', 'B']) {
       const p = PLANS[k];
       h += `<div class="panel" style="margin:0${k === next ? ';border-color:var(--acc)' : ''}"><div class="row" style="justify-content:space-between;gap:8px"><div><h3 style="margin:0">${p.name}</h3><div class="mut" style="font-size:13.5px">${p.sub}</div></div>${k === next ? '<span class="kr-pill up">als Nächstes</span>' : ''}</div>
@@ -733,12 +748,12 @@
   }
 
   // Belastung nach Foster: Tageswerte der letzten n Tage (0 an Tagen ohne Kraft)
-  function dayLoads(n) { const out = []; for (let i = n - 1; i >= 0; i--) { const ds = isoDate(Date.now() - i * 864e5); out.push(SES().filter(s => s.date === ds).reduce((a, s) => a + (loadOf(s) || 0), 0)); } return out; }
+  function dayLoads(n) { const out = []; for (let i = n - 1; i >= 0; i--) { const ds = isoDate(Date.now() - i * 864e5); out.push(MY().filter(s => s.date === ds).reduce((a, s) => a + (loadOf(s) || 0), 0)); } return out; }
   function fosterPanel() {
     const wk0 = weekStart(today()), weeks = []; for (let i = 7; i >= 0; i--) { const d = new Date(wk0 + 'T12:00:00'); d.setDate(d.getDate() - 7 * i); weeks.push(isoDate(d.getTime())); }
-    const wl = weeks.map(w => SES().filter(s => weekStart(s.date) === w).reduce((a, s) => a + (loadOf(s) || 0), 0));
+    const wl = weeks.map(w => MY().filter(s => weekStart(s.date) === w).reduce((a, s) => a + (loadOf(s) || 0), 0));
     const L7 = dayLoads(7), sum7 = L7.reduce((a, x) => a + x, 0), mean = sum7 / 7, sd = Math.sqrt(L7.reduce((a, x) => a + (x - mean) ** 2, 0) / 7), mono = sd > 0 ? mean / sd : null;
-    const rated = SES().filter(s => s.rpe != null), miss = SES().length - rated.length, avgR = rated.length ? rated.slice(-10).reduce((a, s) => a + s.rpe, 0) / Math.min(10, rated.length) : null;
+    const rated = MY().filter(s => s.rpe != null), miss = MY().length - rated.length, avgR = rated.length ? rated.slice(-10).reduce((a, s) => a + s.rpe, 0) / Math.min(10, rated.length) : null;
     return `<div class="panel"><h3 style="margin:0 0 4px">Belastung nach Foster</h3><div class="mut" style="font-size:13px">Anstrengung der ganzen Einheit (0–10) × Dauer in Minuten = Belastung in AU (Arbeitseinheiten). Nur Krafttraining, nicht mit Rad und Laufband verrechnet.</div>
       <div class="kr-kpis" style="margin:10px 0"><div class="stat"><div class="l">Letzte 7 Tage</div><div class="v">${fmt(sum7, 0)} AU</div></div>
         <div class="stat"><div class="l">Monotonie (7 Tage)</div><div class="v">${mono != null ? fmt(mono, 2) : '–'}</div><div class="s">Tagesmittel ÷ Schwankung</div></div>
@@ -749,18 +764,18 @@
       <details style="margin-top:6px"><summary class="mut" style="font-size:13px">Quellen</summary><div class="mut" style="font-size:12px;line-height:1.5">Foster et al. (2001), A new approach to monitoring exercise training, J Strength Cond Res 15:109–115. Übersicht: Haddad et al. (2017), Session-RPE method for training load monitoring, Frontiers in Neuroscience 11:612.</div></details></div>`;
   }
   function statView() {
-    if (!SES().length) return '<div class="panel mut">Sobald du Einheiten gespeichert hast, erscheinen hier Verläufe. Die ausführliche Auswertung läuft weiter in der Shiny-App (CSV unter „Übungen &amp; Daten“).</div>';
+    if (!MY().length) return '<div class="panel mut">Sobald du Einheiten gespeichert hast, erscheinen hier Verläufe. Die ausführliche Auswertung läuft weiter in der Shiny-App (CSV unter „Übungen &amp; Daten“).</div>';
     const wk0 = weekStart(today()), weeks = []; for (let i = 7; i >= 0; i--) { const d = new Date(wk0 + 'T12:00:00'); d.setDate(d.getDate() - 7 * i); weeks.push(isoDate(d.getTime())); }
-    const inW = w => SES().filter(s => weekStart(s.date) === w), vol = s => s.rows.reduce((b, r) => b + (+r.volumen_kg || 0), 0);
-    const cnt = weeks.map(w => inW(w).length), vw = weeks.map(w => inW(w).reduce((a, s) => a + vol(s), 0)), tot = SES().reduce((a, s) => a + vol(s), 0);
-    let h = `<div class="kr-kpis"><div class="stat"><div class="l">Einheiten</div><div class="v">${SES().length}</div></div><div class="stat"><div class="l">diese Woche</div><div class="v">${cnt[7]}</div></div><div class="stat"><div class="l">Gesamtvolumen</div><div class="v">${fmt(tot / 1000, 1)} t</div></div></div>`;
+    const inW = w => MY().filter(s => weekStart(s.date) === w), vol = s => s.rows.reduce((b, r) => b + (+r.volumen_kg || 0), 0);
+    const cnt = weeks.map(w => inW(w).length), vw = weeks.map(w => inW(w).reduce((a, s) => a + vol(s), 0)), tot = MY().reduce((a, s) => a + vol(s), 0);
+    let h = `<div class="kr-kpis"><div class="stat"><div class="l">Einheiten</div><div class="v">${MY().length}</div></div><div class="stat"><div class="l">diese Woche</div><div class="v">${cnt[7]}</div></div><div class="stat"><div class="l">Gesamtvolumen</div><div class="v">${fmt(tot / 1000, 1)} t</div></div></div>`;
     h += fosterPanel();
     h += `<div class="kr-grid"><div class="panel" style="margin:0"><h3 style="margin:0">Einheiten pro Woche</h3>${barChart(weeks.map((w, i) => ({ l: 'KW' + isoWeek(w), v: cnt[i], cur: i === 7 })))}</div>
       <div class="panel" style="margin:0"><h3 style="margin:0">Volumen pro Woche (Tonnen)</h3><div class="mut" style="font-size:12.5px">Gewicht × Wiederholungen aller Sätze mit Zusatzgewicht</div>${barChart(weeks.map((w, i) => ({ l: 'KW' + isoWeek(w), v: vw[i] / 1000, cur: i === 7 })), 1)}</div></div>`;
     const ids = [...new Set(allRows().map(r => r.uebung_id))];
     if (ids.length) {
       if (!STAT.ex || !ids.includes(STAT.ex)) STAT.ex = ids[0];
-      const bys = SES().slice().sort((a, b) => (a.start || 0) - (b.start || 0)).map(s => ({ s, rs: s.rows.filter(r => r.uebung_id === STAT.ex) })).filter(x => x.rs.length);
+      const bys = MY().slice().sort((a, b) => (a.start || 0) - (b.start || 0)).map(s => ({ s, rs: s.rows.filter(r => r.uebung_id === STAT.ex) })).filter(x => x.rs.length);
       const pts = bys.map(x => { let y; if (STAT.metric === 'w') y = Math.max(...x.rs.map(r => r.gewicht_kg || 0)); else if (STAT.metric === 'e') y = Math.max(...x.rs.map(r => e1rm(r.gewicht_kg, r.wdh) || 0)); else if (STAT.metric === 'v') y = x.rs.reduce((a, r) => a + (+r.volumen_kg || 0), 0); else y = x.rs.reduce((a, r) => a + (r.wdh || 0), 0); return { y, l: x.s.date.slice(5).replace('-', '.') }; }).filter(p => p.y > 0);
       const mets = [['w', 'Top-Gewicht'], ['e', 'gesch. 1RM'], ['v', 'Volumen'], ['r', 'Wdh gesamt']];
       h += `<div class="panel" style="margin-top:14px"><h3 style="margin:0 0 6px">Übungsverlauf</h3><select class="f" data-kin="statex">${ids.map(id => `<option value="${id}" ${id === STAT.ex ? 'selected' : ''}>${esc(EX[id].name)}</option>`).join('')}</select>
@@ -770,7 +785,7 @@
       if (prs.length) h += `<div class="panel"><h3 style="margin:0 0 6px">Bestleistungen</h3><table><tr><th>Übung</th><th style="text-align:right">Top-Gewicht</th><th style="text-align:right">gesch. 1RM</th></tr>${prs.map(p => `<tr><td>${esc(EX[p.id].name)}</td><td style="text-align:right">${fmt(p.w)} kg</td><td style="text-align:right">${p.e > 0 ? fmt(p.e) + ' kg' : '–'}</td></tr>`).join('')}</table><div class="mut" style="font-size:12.5px;margin-top:6px">Geschätzter 1RM = Gewicht × (1 + Wdh/30), nur für Sätze bis 12 Wdh.</div></div>`;
     }
     const cs = isoDate(Date.now() - 28 * 864e5), grp = {};
-    SES().filter(s => s.date >= cs).forEach(s => s.rows.forEach(r => { if (r.typ === 'hold' && !r.sek) return; if (!r.muskelgruppe) return; grp[r.muskelgruppe] = (grp[r.muskelgruppe] || 0) + 1; }));
+    MY().filter(s => s.date >= cs).forEach(s => s.rows.forEach(r => { if (r.typ === 'hold' && !r.sek) return; if (!r.muskelgruppe) return; grp[r.muskelgruppe] = (grp[r.muskelgruppe] || 0) + 1; }));
     const gl = Object.entries(grp).sort((a, b) => b[1] - a[1]);
     if (gl.length) { const mx = gl[0][1]; h += `<div class="panel"><h3 style="margin:0 0 6px">Sätze nach Muskelgruppe (28 Tage)</h3>${gl.map(([g, n]) => `<div style="margin:6px 0"><div class="row" style="justify-content:space-between"><span>${esc(g)}</span><span class="mut">${n}</span></div><div style="height:8px;background:var(--panel2);border-radius:4px"><div style="height:8px;width:${n / mx * 100}%;background:var(--acc);border-radius:4px"></div></div></div>`).join('')}<div class="mut" style="font-size:12.5px">EMOM/AMRAP zählen je Übung als eine Zeile.</div></div>`; }
     return h;
@@ -788,7 +803,10 @@
   function libFiltered() { const q = LIBQ.trim().toLowerCase(); return exAll().filter(e => canDo(e) && (!q || (e.name + ' ' + e.equip + ' ' + (GRP[e.g] || '')).toLowerCase().includes(q))); }
   function moreView() {
     const hb = hbLocal(), G = myGear(), own = OWN(), nAnim = exAll().filter(e => animOf(e)).length;
-    let h = `<div class="panel"><h3 style="margin:0 0 4px">Meine Gewichte</h3><div class="mut" style="font-size:13.5px;margin-bottom:6px">Grundlage für „Workout nach Bedingungen“.</div>
+    let h = `<div class="panel"><h3 style="margin:0 0 4px">Personen</h3><div class="mut" style="font-size:13.5px;margin-bottom:6px">Jede Person hat eigenen Verlauf, eigene Gewichtsvorschläge und eigene Belastung (Foster). Pläne, Übungen und Gewichte teilen sich alle. Die Laufvorschläge nutzen die Einheiten von ${esc(KU()[0].name)}.</div>
+      ${KU().map((u, i) => `<div class="kr-opt" style="cursor:default"><span><b>${esc(u.name)}</b> <span class="mut" style="font-size:13px">${SES().filter(s => (s.u || 'u1') === u.id).length} Einheiten</span></span><span class="row" style="gap:6px"><button class="btn sm" data-kr="kuRen" data-id="${u.id}">Umbenennen</button>${i ? `<button class="btn sm" style="color:var(--bad)" data-kr="kuDel" data-id="${u.id}">Löschen</button>` : ''}</span></div>`).join('')}
+      <button class="btn sm" style="margin-top:8px" data-kr="kuNew">+ Person anlegen</button></div>
+      <div class="panel"><h3 style="margin:0 0 4px">Meine Gewichte</h3><div class="mut" style="font-size:13.5px;margin-bottom:6px">Grundlage für „Workout nach Bedingungen“.</div>
       ${INV().map(i => `<div class="kr-opt" style="cursor:default"><span>${esc(invLabel(i))}</span><button class="btn sm" style="color:var(--bad)" data-kr="invDel" data-id="${i.id}" aria-label="entfernen">✕</button></div>`).join('')}
       <div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end;margin-top:8px"><label class="kr-n">Art<select class="f" id="ivK" style="width:auto"><option value="KH">Kurzhantel</option><option value="KHV">Kurzhantel verstellbar</option><option value="KB">Kettlebell</option><option value="LH">Langhantel</option></select></label>
       <label class="kr-n">kg (verstellbar: von–bis)<input class="f" id="ivW" placeholder="z. B. 10 oder 2-18" style="width:130px"></label><label class="kr-n">Anzahl<input class="f" id="ivN" inputmode="numeric" value="1" style="width:60px"></label>
@@ -802,7 +820,7 @@
       <div class="panel"><h3 style="margin:0 0 4px">Daten</h3><div class="mut" style="font-size:13.5px;margin-bottom:8px">Krafteinheiten, eigene Übungen und Trainings gehören zu deinen Pedalwerk-Daten: Sie sind im Backup und werden über Dropbox mit dem iPad abgeglichen.
       Für die Shiny-App gibt es die Sätze als CSV im gewohnten Format, mit zwei neuen Spalten (rpe, last_au)${window.PW_WRITE_QUIET ? '. Die Mac-App aktualisiert sie nach jeder Einheit still im Export-Ordner von Dokumente/Pedalwerk' : ''}.</div>
       <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn pri" data-kr="exSets">Sätze als CSV (für Shiny)</button><button class="btn" data-kr="exLib">Übungsliste als CSV</button></div>
-      <div class="mut" style="font-size:13px;margin-top:8px">${SES().length} Einheiten · ${allRows().length} Zeilen gespeichert</div></div>
+      <div class="mut" style="font-size:13px;margin-top:8px">${MY().length} Einheiten · ${allRows().length} Zeilen gespeichert</div></div>
       <div class="panel"><h3 style="margin:0 0 4px">Aus der Hantelbank-App übernehmen</h3><div class="mut" style="font-size:13.5px;margin-bottom:8px">Auf dem iPhone in der Hantelbank unter „Mehr“ → „In iCloud sichern“ oder „Backup (JSON) speichern“. Dann hier die Datei <b>hantelbank_backup.json</b> wählen. Schon vorhandene Einheiten werden übersprungen.</div>
       ${hb ? `<button class="btn pri" data-kr="hbLocal">${hb.n} Einheit${hb.n === 1 ? '' : 'en'} aus der Hantelbank in diesem Browser übernehmen</button> ` : ''}<button class="btn" data-kr="imp">Hantelbank-Backup einlesen</button><input type="file" id="krImpF" accept=".json,application/json" style="display:none"></div>
       <div class="panel"><h3 style="margin:0 0 4px">Pläne A und B zurücksetzen</h3><div class="mut" style="font-size:13.5px;margin-bottom:8px">Entfernt dauerhaft getauschte Übungen in den Plänen.</div><button class="btn" data-kr="resetSwaps" ${Object.keys(SW()).length ? '' : 'disabled'}>${Object.keys(SW()).length} Tausch${Object.keys(SW()).length === 1 ? '' : 'e'} zurücksetzen</button></div>`;
@@ -913,14 +931,14 @@
     const d = D; d.end = Date.now();
     const rows = draftRows(d, mins), prs = [];
     [...new Set(rows.map(r => r.uebung_id))].forEach(id => { const best = Math.max(0, ...rows.filter(r => r.uebung_id === id).map(r => e1rm(r.gewicht_kg, r.wdh) || 0)), old = bestE1(id, d.id); if (best > 0 && old > 0 && best > old + .05) prs.push(EX[id].name); });
-    SES().push({ id: d.id, date: d.date, plan: d.plan, pname: d.pname, start: d.start, end: d.end, dur: mins, rpe, rows });
+    SES().push({ id: d.id, u: CU(), date: d.date, plan: d.plan, pname: d.pname, start: d.start, end: d.end, dur: mins, rpe, rows });
     D = null; saveDraft(); commit(); wake(false); REST = null; restTick();
     VIEW = 'train'; render();
     const vol = rows.reduce((a, r) => a + (+r.volumen_kg || 0), 0);
     openGen(`<h3>Einheit gespeichert</h3><div class="kr-kpis" style="margin:10px 0"><div class="stat"><div class="l">Minuten</div><div class="v">${mins}</div></div><div class="stat"><div class="l">Volumen</div><div class="v">${fmt(vol, 0)} kg</div></div><div class="stat"><div class="l">Belastung</div><div class="v">${fmt(rpe * mins, 0)} AU</div><div class="s">Anstrengung ${rpe}/10</div></div></div>
       ${prs.length ? `<div class="panel" style="border-color:var(--acc)"><b>Neue Bestleistung (gesch. 1RM)</b><div class="mut">${prs.map(esc).join(', ')}</div></div>` : ''}
       <div class="row" style="gap:8px"><button class="btn" data-kr="exSets">Sätze als CSV (für Shiny)</button><button class="btn pri" data-kr="close">Fertig</button></div>`);
-    if (window.PW_WRITE_QUIET) PW_WRITE_QUIET('hantelbank_saetze.csv', toCSV(allRows(), COLS));   // Mac-App: CSV für Shiny still aktualisieren
+    if (window.PW_WRITE_QUIET && CU() === 'u1') PW_WRITE_QUIET('hantelbank_saetze.csv', toCSV(allRows(), COLS));   // Mac-App: CSV für Shiny still aktualisieren
   }
 
   /* ================= Aktionen ================= */
@@ -996,6 +1014,17 @@
       case 'plus': { const blk = B(); blk.result.n++; if (blk.kind === 'emom') blk.result.n = Math.min(blk.minutes, blk.result.n); saveDraft(); render(); break; }
       case 'minus': { const blk = B(); blk.result.n = Math.max(0, blk.result.n - 1); saveDraft(); render(); break; }
       case 'histopen': HISTOPEN = HISTOPEN === t.dataset.id ? null : t.dataset.id; render(); break;
+      case 'kuSet': if (t.dataset.id !== CU()) { setUser(t.dataset.id); VIEW = 'train'; render(); window.scrollTo(0, 0); toast('Person: ' + uName(CU())); } break;
+      case 'kuNew': case 'kuRen': { const u = t.dataset.kr === 'kuRen' ? KU().find(x => x.id === t.dataset.id) : null;
+        gen(`<h3>${u ? 'Umbenennen' : 'Person anlegen'}</h3><input class="f" id="kuN" maxlength="30" placeholder="Name" value="${u ? esc(u.name) : ''}" style="text-align:left;margin:8px 0">
+          <div class="row" style="gap:8px"><button class="btn pri" data-kr="kuSave" data-id="${u ? u.id : ''}">Speichern</button><button class="btn" data-kr="close">Abbrechen</button></div>`);
+        setTimeout(() => { const i = document.getElementById('kuN'); if (i && i.focus) i.focus(); }, 50); break; }
+      case 'kuSave': { const n = (($('#kuN') || {}).value || '').trim(); if (!n) { toast('Bitte einen Namen eingeben'); break; }
+        if (t.dataset.id) { S.kUsers = KU().map(x => x.id === t.dataset.id ? Object.assign({}, x, { name: n }) : x); commit(); }
+        else { const id = 'u' + uid(); S.kUsers = KU().concat({ id, name: n }); commit(); setUser(id); VIEW = 'train'; }
+        closeGen(); render(); break; }
+      case 'kuDel': { const id = t.dataset.id, n = SES().filter(s => (s.u || 'u1') === id).length;
+        armBtn(t, n ? `Mit ${n} Einheiten löschen?` : 'Wirklich löschen?', () => { S.kraft = SES().filter(s => (s.u || 'u1') !== id); S.kUsers = KU().filter(x => x.id !== id); try { localStorage.removeItem(DKEY0 + '_' + id); } catch (e) { } if (CU() === id || !KU().some(x => x.id === CU())) setUser(KU()[0].id); commit(); render(); }); break; }
       case 'histdel': armBtn(t, 'Wirklich löschen?', () => { S.kraft = SES().filter(s => s.id !== t.dataset.id); commit(); render(); }); break;
       case 'rpeEdit': { const s = SES().find(x => x.id === t.dataset.id); if (!s) break; RPEFOR = { id: s.id }; rpeSheet(s.dur || (s.rows[0] && s.rows[0].dauer_min) || 45, s.rpe ?? null, 'Anstrengung der Einheit', 'Übernehmen'); break; }
       case 'rpe': $$('#genBody .kr-rpe .btn').forEach(b => b.classList.toggle('on', b === t)); $('#genBody').dataset.rpe = t.dataset.v; $('#krRpeOk').disabled = false; auTxt(); break;
@@ -1085,8 +1114,8 @@
   window.KR = {
     render,
     // Krafteinheiten der letzten n Tage (für die Laufvorschläge)
-    count: (days = 28) => { const cs = isoDate(Date.now() - days * 864e5); return SES().filter(s => s.date >= cs).length; },
-    has: () => SES().length > 0,
+    count: (days = 28) => { const cs = isoDate(Date.now() - days * 864e5); return SES().filter(s => (s.u || 'u1') === 'u1' && s.date >= cs).length; },
+    has: () => SES().some(s => (s.u || 'u1') === 'u1'),
     running: () => !!D
   };
 })();

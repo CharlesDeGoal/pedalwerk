@@ -2572,7 +2572,7 @@ $('#restoreIn').onchange=async()=>{const f=$('#restoreIn').files[0];$('#restoreI
    const pids=new Set((S.wkPlans||[]).map(w=>w.id));S.wkPlans=(S.wkPlans||[]).concat((d.wkPlans||[]).filter(w=>w&&w.id&&!pids.has(w.id)));
    ['birthYear','sex','run10k','runLv','wkMax','wkHr','wkPlan','walkRoute','garRun','runHab','stPace','stNight','stSound'].forEach(k=>{if(d[k]!=null)S[k]=d[k]});
    const kids=new Set((S.kraft||[]).map(k=>k.id));S.kraft=(S.kraft||[]).concat((d.kraft||[]).filter(k=>k&&k.id&&Array.isArray(k.rows)&&!kids.has(k.id)));
-   if(d.kSwaps)S.kSwaps=Object.assign({},d.kSwaps,S.kSwaps||{});if(d.kGear&&!(S.kGear||[]).length)S.kGear=d.kGear;if(d.kInv&&!S.kInv)S.kInv=d.kInv;if(d.kNoGen)S.kNoGen=[...new Set((S.kNoGen||[]).concat(d.kNoGen))];
+   if(d.kSwaps)S.kSwaps=Object.assign({},d.kSwaps,S.kSwaps||{});if(d.kGear&&!(S.kGear||[]).length)S.kGear=d.kGear;if(d.kInv&&!S.kInv)S.kInv=d.kInv;if(d.kUsers&&!(S.kUsers||[]).length)S.kUsers=d.kUsers;if(d.kNoGen)S.kNoGen=[...new Set((S.kNoGen||[]).concat(d.kNoGen))];
    for(const k of ['kEx','kPlans']){const ids=new Set((S[k]||[]).map(x=>x.id));S[k]=(S[k]||[]).concat((d[k]||[]).filter(x=>x&&x.id&&!ids.has(x.id)))}}
   const rids=new Set(ROUTES.map(r=>r.id));(d.routes||[]).forEach(r=>{if(!rids.has(r.id))ROUTES.push(r)});saveRoutes();
   if(d.streams)Object.entries(d.streams).forEach(([k,v])=>putStream(k,v));save();ftpIn.value=S.ftp;renderAll();toast('Backup eingespielt ✔')}catch(e){toast('Keine gültige Backup-Datei')}};
