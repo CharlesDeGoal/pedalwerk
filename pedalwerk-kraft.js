@@ -247,7 +247,7 @@
     const inb = cs.filter(w => w >= lo && w <= hi);
     if (inb.length) {
       const s = lastRows(e.id) ? num(suggest({ ex: e.id }).w) : null;
-      const w = s != null ? inb.reduce((a, b) => Math.abs(b - s) < Math.abs(a - s) ? b : a) : inb.length > 2 ? inb[Math.round((inb.length - 1) / 2)] : inb[inb.length - 1];
+      const up = inb.filter(w => w >= s), w = s != null ? (up.length ? up[0] : inb[inb.length - 1]) : inb[GEN.lvl === 'h' ? inb.length - 1 : Math.ceil((inb.length - 1) * .7)];
       return { mode: 'ok', w, c };
     }
     const light = cs.filter(w => w < lo && w >= lo * .5), heavy = cs.filter(w => w > hi && w <= hi * 1.3);
@@ -260,24 +260,38 @@
     ok: ['Oberkörper', [['push', 'pull'], ['push', 'pull'], ['schulter', 'arme'], ['kondi', 'core']]],
     ko: ['Kondition', [['kondi|huefte', 'push'], ['knie', 'pull', 'core'], ['huefte', 'push'], ['kondi', 'core']]] };
   // [Art s=Sätze e=EMOM a=AMRAP, Musterliste, Runden bzw. Minuten, Pause]
-  const LAY = { 20: [['s', 0, 3, 45], ['s', 1, 3, 45], ['e', 3, 6]], 30: [['s', 0, 4, 60], ['s', 1, 4, 60], ['s', 2, 3, 45], ['e', 3, 6]],
-    45: [['s', 0, 4, 75], ['s', 1, 4, 75], ['s', 2, 3, 60], ['e', 3, 10], ['s', 4, 2, 30]] };
-  const LAYKO = { 20: [['e', 0, 10], ['a', 1, 8]], 30: [['e', 0, 10], ['a', 1, 10], ['s', 2, 3, 45]], 45: [['e', 0, 12], ['a', 1, 12], ['s', 2, 4, 60], ['s', 3, 2, 30]] };
-  let GEN = { sel: null, dur: 30, foc: 'gk', over: false, seed: Date.now() % 100000, plan: null };
+  // fordernd: dichte Supersätze mit kurzen Pausen und ein Finisher am Ende; „Hart“ kürzt die Pausen weiter und erhöht Wdh/Runden
+  const LAY = { 20: [['s', 0, 4, 30], ['s', 1, 4, 30], ['a', 3, 5]], 30: [['s', 0, 4, 40], ['s', 1, 4, 40], ['e', 2, 8], ['a', 3, 6]],
+    45: [['s', 0, 5, 45], ['s', 1, 5, 45], ['s', 2, 4, 30], ['e', 3, 10], ['a', 4, 6]] };
+  const LAYKO = { 20: [['e', 0, 12], ['a', 1, 8]], 30: [['e', 0, 12], ['a', 1, 12], ['s', 2, 3, 30]], 45: [['e', 0, 14], ['a', 1, 14], ['s', 2, 4, 30], ['a', 3, 8]] };
+  const LVL = { f: ['Fordernd', 'Ziel-Anstrengung 7–8 von 10 · Pausen konsequent einhalten'], h: ['Hart', 'Ziel-Anstrengung 8–9 von 10 · letzter Satz bis kurz vor Schluss'] };
+  // schwierigere Varianten bevorzugen, leichte meiden
+  const DIFF = { bulgarian_split: 1.2, pistol_bench: 1.2, cossack: .8, lunge_walk: .6, step_up: .5, front_squat_kb: .6, squat_db: .4, rdl_single: 1, hip_thrust_single: .8, nordic: 1, ham_walkout: .6,
+    kb_swing: 1, kb_swing_1: 1, kb_clean: .8, kb_snatch: 1, thruster: 1, getup: .6, burpee: 1, jump_squat: .9, skater: .7, mountain_climber: .7, pushup: .6, pushup_feet: 1, renegade: 1, row_1arm: .5,
+    pullup: 1.2, chinup: 1.2, neg_pullup: .8, farmer: .5, v_up: .8, hollow: .8, ab_rollout: 1, copenhagen: .8, dips_bench: .3, rdl_db: .4,
+    bw_squat: -1.5, pushup_knee: -1.5, pushup_incline: -.8, frog_pump: -1, quad_kick: -1.2, clamshell: -1.5, crunch: -1, bird_dog: -1, dead_bug: -.8, superman: -.8, yt_raise: -.8, calf_seated: -1,
+    tibialis: -1.5, jumping_jack: -.8, wall_sit: -.5, shrug: -.8, front_raise: -.6, conc_curl: -.5, band_curl: -.8, kickback: -.5, split_squat: -.3, plank: -.5, reverse_crunch: -.4, glute_bridge: -.4 };
+  let GEN = { sel: null, dur: 30, foc: 'gk', lvl: 'f', over: false, seed: Date.now() % 100000, plan: null };
   const genSel = () => GEN.sel || (GEN.sel = new Set(INV().map(i => i.id)));
   function rng(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
   function genSlot(e, f, k) {
-    const s = { ex: e.id }, hold = e.type === 'hold';
+    const s = { ex: e.id }, hold = e.type === 'hold', H = GEN.lvl === 'h';
     if (f.w != null) { s.w = f.w; s.fixW = true; }
     if (k === 's') {
-      if (hold) s.secs = e.pat === 'core' ? 30 : 40;
-      else if (f.mode === 'light') { s.lo = 15; s.hi = 20; }
-      else if (f.mode === 'heavy') { s.lo = 5; s.hi = 8; }
-      else if (f.mode === 'bw') { s.lo = 10; s.hi = 15; }
-      else { s.lo = e.pat === 'core' || e.pat === 'kondi' ? 10 : 8; s.hi = 12; }
+      // Wdh-Bereiche [beidseitig fordernd, hart, pro Seite fordernd, hart]
+      const RG = { light: [[15, 20], [20, 25], [12, 15], [15, 18]], heavy: [[6, 8], [8, 10], [5, 6], [6, 8]], ok: [[10, 12], [12, 15], [8, 10], [10, 12]],
+        bw: DIFF[e.id] >= 1 && e.pat !== 'core' ? [[10, 15], [12, 18], [8, 10], [10, 12]] : [[15, 20], [20, 25], [10, 12], [12, 15]] };
+      if (hold) s.secs = H ? 60 : 45;
+      else [s.lo, s.hi] = RG[f.mode][(e.side ? 2 : 0) + (H ? 1 : 0)];
       s.target = tgt(s);
-    } else s.per = hold ? 30 : f.mode === 'light' ? 12 : f.mode === 'heavy' ? 6 : e.id === 'burpee' ? 6 : 10;
-    if (f.w != null) s.note = `${kgS(f.w)} kg${f.c === 2 ? ' je Hand' : ''}` + (f.mode === 'light' ? ' · 3 Sek. absenken' : f.mode === 'heavy' ? ' · schwer: sauber bleiben' : '');
+    } else {
+      s.per = hold ? (H ? 45 : 40) : f.mode === 'light' ? (H ? 18 : 15) : f.mode === 'heavy' ? (H ? 10 : 8) : e.id === 'burpee' || e.id === 'pullup' || e.id === 'chinup' ? (H ? 10 : 8) : H ? 15 : 12;
+      if (e.side && !hold) s.per = Math.min(s.per, H ? 10 : 8);
+      if (e.pat === 'kondi' && f.mode === 'bw' && !hold && DIFF[e.id] < 1) s.per = H ? 30 : 25;
+    }
+    const ball = /swing|clean|snatch|thruster|jump|skater|burpee|climber/.test(e.id), tempo = H ? ' · 3 Sek. ab, 1 Sek. Pause unten' : ' · 3 Sek. absenken';
+    if (f.w != null) s.note = `${kgS(f.w)} kg${f.c === 2 ? ' je Hand' : ''}` + (f.mode === 'light' ? (ball ? ' · explosiv' : tempo) : f.mode === 'heavy' ? ' · schwer: sauber bleiben' : '');
+    else if (f.mode === 'bw' && k === 's' && !hold && !ball && e.pat !== 'kondi') s.note = H ? '3 Sek. absenken, 1 Sek. halten' : '3 Sek. absenken';
     if (s.target && s.note) s.target += ' · ' + s.note;
     return s;
   }
@@ -290,6 +304,7 @@
         const f = genFit(e, sel); if (!f) continue;
         let sc = f.mode === 'bw' ? (hasW && e.pat !== 'core' && e.pat !== 'kondi' ? 1.6 : 2.8) : f.mode === 'ok' ? 3 : f.mode === 'light' ? 2.3 : 1.9;
         if (k !== 's' && e.type === 'hold' && !e.loaded) sc -= .6;   // im EMOM/AMRAP lieber Wiederholungen
+        sc += (DIFF[e.id] || 0) * (GEN.lvl === 'h' ? 1.3 : 1);
         sc += R() * 1.2;
         if (sc > bs) { bs = sc; best = { e, f }; }
       }
@@ -298,13 +313,13 @@
     const blocks = [];
     lay.forEach(([k, pi, x, rest], bi) => {
       const slots = [];
-      for (const pp of (PAT[pi] || ['core', 'core'])) { const r = pickEx(pp, k); if (r) slots.push(genSlot(r.e, r.f, k)); }
+      for (const pp of (PAT[pi] || ['kondi', 'knie|huefte', 'core'])) { const r = pickEx(pp, k); if (r) slots.push(genSlot(r.e, r.f, k)); }
       if (!slots.length) return;
       const b = { id: 'g' + bi, title: '', kind: k === 's' ? 'superset' : k === 'e' ? 'emom' : 'amrap', rounds: k === 's' ? x : 0, rest: k === 's' ? rest : 0, minutes: k === 's' ? 0 : x, slots };
       b.title = autoTitle(b, blocks.length); blocks.push(b);
     });
     const names = INV().filter(i => sel.has(i.id)).map(invLabel);
-    return { id: 'gen', name: `${fname} · ${GEN.dur} Min`, sub: names.length ? names.join(' · ') : 'ohne Gewichte',
+    return { id: 'gen', name: `${fname} · ${GEN.dur} Min · ${LVL[GEN.lvl][0]}`, sub: (names.length ? names.join(' · ') : 'ohne Gewichte') + ' · ' + LVL[GEN.lvl][1],
       warm: '5 Min.: 2 Runden 10 Kniebeugen, 10 Hüftbeugen ohne Gewicht, 10 Liegestütz, 30 Sek. Hampelmann', blocks };
   }
   function applyPreset(i) { const p = presetList()[i]; if (p) GEN.sel = new Set(p[1]); GEN.plan = null; }
@@ -593,6 +608,7 @@
       <div class="kr-gh">Schnellauswahl</div><div class="row" style="gap:6px;flex-wrap:wrap">${pre.map(([l, v], i) => `<button class="chip${same(v) ? ' on' : ''}" data-kr="genPre" data-i="${i}">${esc(l)}</button>`).join('')}</div>
       <div class="kr-gh">Heute verfügbar</div><div class="row" style="gap:6px;flex-wrap:wrap">${INV().map(i => `<button class="chip${sel.has(i.id) ? ' on' : ''}" data-kr="genItem" data-id="${i.id}">${esc(invLabel(i))}</button>`).join('')}</div>
       <div class="kr-gh">Dauer und Schwerpunkt</div><div class="row" style="gap:6px;flex-wrap:wrap">${[20, 30, 45].map(m => `<button class="chip${GEN.dur === m ? ' on' : ''}" data-kr="genDur" data-m="${m}">${m} Min</button>`).join('')}<span style="width:8px"></span>${Object.entries(FOC).map(([k, v]) => `<button class="chip${GEN.foc === k ? ' on' : ''}" data-kr="genFoc" data-f="${k}">${v[0]}</button>`).join('')}</div>
+      <div class="kr-gh">Intensität</div><div class="row" style="gap:6px;flex-wrap:wrap">${Object.entries(LVL).map(([k, v]) => `<button class="chip${GEN.lvl === k ? ' on' : ''}" data-kr="genLvl" data-l="${k}">${v[0]}</button>`).join('')}</div>
       <label class="row mut" style="gap:8px;margin-top:10px;font-size:13.5px"><input type="checkbox" data-kin="genOver" ${GEN.over ? 'checked' : ''}> Drücken über Kopf erlauben (Schulterdrücken, Thruster, Snatch, Get-up)</label></div>`;
     h += `<div class="panel"><h3 style="margin:0">${esc(p.name)}</h3><div class="mut" style="font-size:13px">${esc(p.sub)}</div>`;
     if (!p.blocks.length) h += '<div class="mut" style="margin-top:8px">Mit dieser Auswahl finde ich keine passenden Übungen.</div>';
@@ -915,6 +931,7 @@
       case 'genItem': { const s = genSel(); if (s.has(t.dataset.id)) s.delete(t.dataset.id); else s.add(t.dataset.id); GEN.plan = null; render(); break; }
       case 'genDur': GEN.dur = +t.dataset.m; GEN.plan = null; render(); break;
       case 'genFoc': GEN.foc = t.dataset.f; GEN.plan = null; render(); break;
+      case 'genLvl': GEN.lvl = t.dataset.l; GEN.plan = null; render(); break;
       case 'genRoll': GEN.seed++; GEN.plan = null; render(); break;
       case 'genStart': if (!GEN.plan || !GEN.plan.blocks.length) break; D = newDraft('gen', GEN.plan); saveDraft(); wake(true); kbeep(0); VIEW = 'train'; render(); window.scrollTo(0, 0); break;
       case 'genSave': { if (!GEN.plan) break; const p = JSON.parse(JSON.stringify(GEN.plan)); p.id = 'p_' + uid(); p.t = Date.now(); p.blocks.forEach(b => b.id = 'b' + uid()); MYPL().push(p); commit(); toast('Als eigenes Training gespeichert'); break; }
