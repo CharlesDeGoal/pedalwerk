@@ -1,5 +1,5 @@
 'use strict';
-// ===== Pedalwerk ↔ Dropbox =====
+// ===== Kurbelzeit ↔ Dropbox =====
 // Gleicht Logbuch, eigene Workouts, Plan, Einstellungen, Routen und Sekundendaten
 // zwischen allen Geräten über deine Dropbox ab (Ordner Apps/Pedalwerk).
 // Läuft im Browser (z. B. Bluefy/Safari auf dem iPad) und in der Mac-App gleich.
@@ -259,7 +259,7 @@
     if (!APP_KEY) { el.innerHTML = '<h3>Dropbox-Abgleich</h3><p class="mut" style="font-size:13.5px;margin:0">Noch nicht eingerichtet (App key fehlt).</p>'; return; }
     if (!connected()) {
       el.innerHTML = `<h3>Dropbox-Abgleich</h3>
-        <p class="mut" style="font-size:13.5px;margin-top:0">Verbinde Pedalwerk mit deiner Dropbox – dann sind Logbuch, Workouts, Routen, Laufband-Einheiten und Sekundendaten auf Mac und iPad automatisch gleich.</p>
+        <p class="mut" style="font-size:13.5px;margin-top:0">Verbinde Kurbelzeit mit deiner Dropbox – dann sind Logbuch, Workouts, Routen, Laufband-Einheiten und Sekundendaten auf Mac und iPad automatisch gleich.</p>
         <div class="row"><button class="btn pri" id="dbxGo">🔗 Mit Dropbox verbinden</button></div>
         <div id="dbxStep2" style="display:none;margin-top:12px">
           <div class="mut" style="font-size:13.5px">Dropbox öffnet sich. Melde dich an, tippe auf <b>Zulassen</b> und kopiere den angezeigten Code hierher:</div>
@@ -282,7 +282,7 @@
     }
     const when = C.last ? new Date(C.last).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }) : 'noch nie';
     el.innerHTML = `<h3>Dropbox-Abgleich</h3>
-      <p class="mut" style="font-size:13.5px;margin-top:0">${lastErr ? `⚠️ Letzter Abgleich fehlgeschlagen (${esc(lastErr.slice(0, 120))}). Pedalwerk speichert weiter lokal und versucht es erneut.` : `✔ Verbunden · zuletzt abgeglichen: ${when}`}<br>Änderungen werden automatisch hochgeladen; beim Öffnen holt Pedalwerk den neuesten Stand. Deine Daten liegen in deiner Dropbox unter <b>Apps/Pedalwerk</b>.</p>
+      <p class="mut" style="font-size:13.5px;margin-top:0">${lastErr ? `⚠️ Letzter Abgleich fehlgeschlagen (${esc(lastErr.slice(0, 120))}). Kurbelzeit speichert weiter lokal und versucht es erneut.` : `✔ Verbunden · zuletzt abgeglichen: ${when}`}<br>Änderungen werden automatisch hochgeladen; beim Öffnen holt Kurbelzeit den neuesten Stand. Deine Daten liegen in deiner Dropbox unter <b>Apps/Pedalwerk</b>.</p>
       <div class="row"><button class="btn" id="dbxNow">🔄 Jetzt abgleichen</button><button class="btn ghost" id="dbxOff">Trennen</button></div>`;
     document.getElementById('dbxNow').onclick = async () => { say('Gleiche ab …', 1200); await sync(true); say(lastErr ? 'Abgleich fehlgeschlagen' : '✔ Abgeglichen', 2000); };
     document.getElementById('dbxOff').onclick = () => { disconnect(); say('Dropbox getrennt – deine Daten bleiben auf diesem Gerät'); };

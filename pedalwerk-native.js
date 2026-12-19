@@ -1,5 +1,5 @@
 'use strict';
-// ===== Pedalwerk als Mac-App (Tauri) =====
+// ===== Kurbelzeit als Mac-App (Tauri) =====
 // Im Browser tut diese Datei nichts. In der App ersetzt sie, was WebKit nicht kann:
 //  • Web-Bluetooth (navigator.bluetooth) → natives Bluetooth über die App
 //  • Daten zusätzlich als Dateien in ~/Dokumente/Pedalwerk (daten.json + sekundendaten/<id>.json)

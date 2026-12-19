@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Pedalwerk">
+<meta name="apple-mobile-web-app-title" content="Kurbelzeit">
 <meta name="theme-color" content="#ffffff">
 <meta name="color-scheme" content="light">
-<title>Pedalwerk</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='13' fill='none' stroke='%23ff6b2c' stroke-width='3'/%3E%3Cpath d='M9 19l5-8 4 6 3-4 3 6' fill='none' stroke='%23ffb020' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<title>Kurbelzeit</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='13' fill='none' stroke='%23ff6b2c' stroke-width='3'/%3E%3Cpath d='M16 16L23.5 8.5' stroke='%23ffb020' stroke-width='3.5' stroke-linecap='round'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%2310283a'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
@@ -100,6 +100,11 @@ label.lb{font-size:12px;color:var(--mut);display:block;margin-bottom:4px}
 .tip{position:absolute;pointer-events:none;background:#fff;box-shadow:var(--sh);border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:12.5px;white-space:nowrap;display:none;z-index:5}
 .legend{display:flex;gap:14px;font-size:12.5px;color:var(--mut);margin-bottom:6px;flex-wrap:wrap}
 .legend i{display:inline-block;width:14px;height:3px;border-radius:2px;vertical-align:middle;margin-right:5px}
+.zbar-l{font-size:13px;font-weight:600;margin-top:8px}
+.zbar{display:flex;height:24px;border-radius:7px;overflow:hidden;margin:4px 0 4px;background:var(--panel2)}
+.zbar>div{color:#fff;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;min-width:2px;text-shadow:0 1px 1px rgba(0,0,0,.25)}
+.zleg{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:var(--mut);margin-bottom:4px}
+.zleg span{display:inline-flex;align-items:center;gap:5px}.zleg i{width:9px;height:9px;border-radius:3px;display:inline-block}
 .rpe{display:flex;gap:4px;flex-wrap:wrap;margin:8px 0}
 .rpe button{width:36px;height:36px;border-radius:8px;border:1px solid var(--line);background:var(--panel2);cursor:pointer;font-weight:700}
 .rpe button.on{background:var(--acc);border-color:var(--acc);color:#fff}
@@ -354,7 +359,7 @@ h2,h3,.logo{letter-spacing:-.02em}h2{font-size:24px}h3{font-size:17px;font-weigh
 <body>
 <header>
   <div class="top">
-    <div class="logo"><svg width="26" height="26" viewBox="0 0 32 32"><circle cx="16" cy="16" r="13" fill="none" stroke="#ff6b2c" stroke-width="3"/><path d="M9 19l5-8 4 6 3-4 3 6" fill="none" stroke="#ffb020" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>PEDAL<b>WERK</b></div>
+    <div class="logo"><svg width="26" height="26" viewBox="0 0 32 32"><circle cx="16" cy="16" r="13" fill="none" stroke="#ff6b2c" stroke-width="3"/><path d="M16 16L23.5 8.5" stroke="#ffb020" stroke-width="3" stroke-linecap="round"/><rect x="21" y="5.5" width="7" height="3.2" rx="1.6" transform="rotate(45 24.5 7.1)" fill="#ffb020"/><path d="M16 5.5v2.2M26.5 16h-2.2M16 26.5v-2.2M5.5 16h2.2" stroke="#ff6b2c" stroke-width="2" stroke-linecap="round"/><circle cx="16" cy="16" r="2.6" fill="#10283a"/></svg>KURBEL<b>ZEIT</b></div>
     <div class="spacer"></div>
     <button class="pill" id="devBtn">🔗 <span id="devTxt">Geräte</span></button>
     <label class="pill" style="cursor:text">FTP <input id="ftpIn" aria-label="FTP in Watt" inputmode="numeric" type="number" min="80" max="600"> W</label>
@@ -443,6 +448,10 @@ h2,h3,.logo{letter-spacing:-.02em}h2{font-size:24px}h3{font-size:17px;font-weigh
     <div class="panel">
       <h3>Trainingslast pro Woche (TSS)</h3>
       <div class="chart" id="weekChart"></div>
+    </div>
+    <div class="panel">
+      <h3>Watt &amp; Puls</h3>
+      <div id="wpBox"></div>
     </div>
     <div class="panel">
       <h3>FTP &amp; Gewicht</h3>
@@ -738,7 +747,7 @@ function toZwo(w){
       case'free':return`    <FreeRide Duration="${s.d}" FlatRoad="1"${end('FreeRide')}`;
       case'max':return`    <MaxEffort Duration="${s.d}"${end('MaxEffort')}`;
     }});
-  return`<workout_file>\n  <author>Pedalwerk</author>\n  <name>${esc(w.name)}</name>\n  <description>${esc(w.desc||'')}</description>\n  <sportType>bike</sportType>\n  <workout>\n${lines.join('\n')}\n  </workout>\n</workout_file>\n`;
+  return`<workout_file>\n  <author>Kurbelzeit</author>\n  <name>${esc(w.name)}</name>\n  <description>${esc(w.desc||'')}</description>\n  <sportType>bike</sportType>\n  <workout>\n${lines.join('\n')}\n  </workout>\n</workout_file>\n`;
 }
 function parseZwo(txt,fname){
   const doc=new DOMParser().parseFromString(txt,'application/xml');
@@ -1147,7 +1156,7 @@ function btHelp(err,label){const framed=(()=>{try{return window.top!==window}cat
    <div class="howto">1. Gerät einschalten (Trainer: kurz treten, Laufband: am Netzschalter aus und wieder an).<br>2. Andere Apps ganz schließen, auch auf Handy, iPad und Uhr. Das Gerät spricht meist nur mit <b>einer</b> App.<br>3. Noch einmal „Verbinden“ tippen: Dann kommt die Geräteliste zum Auswählen.</div>
    <div class="row" style="margin-top:12px"><button class="btn" onclick="closeGen()">OK</button></div>`);
   openGen(`<h3>Bluetooth geht hier nicht</h3><p class="mut" style="font-size:14px">${no?'Dieser Browser kann kein Web-Bluetooth (z. B. Safari, Firefox).':'Die eingebettete Ansicht blockiert Bluetooth.'}</p>
-   <div class="howto">• <b>Mac:</b> die App <b>Pedalwerk</b> nutzen, sonst Chrome oder Edge.<br>• <b>iPhone/iPad:</b> App <b>Bluefy</b> (Browser mit Bluetooth).</div>
+   <div class="howto">• <b>Mac:</b> die App <b>Kurbelzeit</b> nutzen, sonst Chrome oder Edge.<br>• <b>iPhone/iPad:</b> App <b>Bluefy</b> (Browser mit Bluetooth).</div>
    <div class="row" style="margin-top:12px"><button class="btn" onclick="closeGen()">OK</button></div>`)}
 // Verbinden mit bis zu 3 Versuchen: Der erste scheitert bei vielen Geräten, weil sie gerade erst aufwachen.
 const gattOn=async dev=>{try{return await tmo(dev.gatt.connect(),window.PW_NATIVE?45000:15000,'Verbinden')}catch(e){try{dev.gatt.disconnect()}catch(x){}throw e}};
@@ -1561,7 +1570,7 @@ function buildFit(entry,st){
   const hc=fitCrc(hdr);hdr.push(hc&255,hc>>8);const all=hdr.concat(out);const c=fitCrc(all);all.push(c&255,c>>8);
   return new Uint8Array(all);
 }
-function fitName(e){const d=new Date(e.date);return`Pedalwerk_${isoDate(d)}_${safeName(e.name)}.fit`}
+function fitName(e){const d=new Date(e.date);return`Kurbelzeit_${isoDate(d)}_${safeName(e.name)}.fit`}
 function exportFit(e){const st=getStreams()[e.id];if(!st)return toast('Für diese Einheit sind keine Sekundendaten gespeichert'),false;download(fitName(e),new Blob([buildFit(e,st)]));return true}
 function fitFile(e){const st=getStreams()[e.id];return st?new File([buildFit(e,st)],fitName(e),{type:'application/octet-stream'}):null}
 const canShareFiles=()=>{try{return!!(navigator.canShare&&navigator.canShare({files:[new File(['x'],'x.fit')]}))}catch(e){return false}};
@@ -1605,7 +1614,7 @@ function tsChart(el,{n,b,lines,area,ftp,h=220,unit='W',tip,band}){
     xh.setAttribute('x1',x);xh.setAttribute('x2',x);xh.style.display='';t.innerHTML=tip(j);t.style.display='block';t.style.left=(x+12+t.offsetWidth>W?x-t.offsetWidth-12:x+12)+'px';t.style.top='4px'};
   el.querySelector('.hit').onpointerdown=el.querySelector('.hit').onpointermove;el.querySelector('.hit').onpointerleave=e=>{if(e.pointerType==='mouse'){t.style.display='none';xh.style.display='none'}};
 }
-function curveChart(el,rows){
+function curveChart(el,rows,labs=['Diese Fahrt','Bestwert']){
   const W=el.clientWidth||860,H=200,pl=40,pr=10,pt=10,pb=22,iw=W-pl-pr,ih=H-pt-pb,mx0=Math.max(...rows.flatMap(r=>[r.cur,r.best]),100),st=niceStep(mx0),mx=Math.ceil(mx0/st)*st;
   const X=i=>pl+i/(rows.length-1)*iw,Y=v=>pt+(mx-v)/mx*ih;let g='';
   for(let v=0;v<=mx;v+=st)g+=`<line x1="${pl}" x2="${W-pr}" y1="${Y(v)}" y2="${Y(v)}" stroke="#e1e9ee"/><text x="${pl-6}" y="${Y(v)+4}" fill="#546a7a" font-size="11" text-anchor="end">${v}</text>`;
@@ -1613,7 +1622,7 @@ function curveChart(el,rows){
   [['best','#2f7de1'],['cur','#e0602f']].forEach(([k,c])=>{const pts=rows.map((r,i)=>r[k]?[X(i),Y(r[k])]:null).filter(Boolean);g+=`<path d="${pts.map((p,i)=>(i?'L':'M')+p[0].toFixed(1)+' '+p[1].toFixed(1)).join('')}" fill="none" stroke="${c}" stroke-width="2"/>`+pts.map(p=>`<circle cx="${p[0]}" cy="${p[1]}" r="4" fill="${c}" stroke="#ffffff" stroke-width="2"/>`).join('')});
   rows.forEach((r,i)=>g+=`<rect x="${X(i)-iw/(rows.length-1)/2}" y="${pt}" width="${iw/(rows.length-1)}" height="${ih}" fill="transparent" data-i="${i}"/>`);
   el.innerHTML=`<svg viewBox="0 0 ${W} ${H}" height="${H}">${g}</svg>`;const t=tipEl(el);
-  el.querySelectorAll('[data-i]').forEach(rc=>{rc.onpointerenter=()=>{const r=rows[+rc.dataset.i],x=X(+rc.dataset.i);t.innerHTML=`<b>${r.lab}</b><br><span style="color:#e0602f">■</span> Diese Fahrt: ${r.cur||'–'} W<br><span style="color:#2f7de1">■</span> Bestwert: ${r.best||'–'} W`;t.style.display='block';t.style.left=Math.min(Math.max(0,x-t.offsetWidth/2),W-t.offsetWidth)+'px';t.style.top='4px'};rc.onpointerleave=e=>{if(e.pointerType==='mouse')t.style.display='none'}});
+  el.querySelectorAll('[data-i]').forEach(rc=>{rc.onpointerenter=()=>{const r=rows[+rc.dataset.i],x=X(+rc.dataset.i);t.innerHTML=`<b>${r.lab}</b><br><span style="color:#e0602f">■</span> ${labs[0]}: ${r.cur||'–'} W<br><span style="color:#2f7de1">■</span> ${labs[1]}: ${r.best||'–'} W`;t.style.display='block';t.style.left=Math.min(Math.max(0,x-t.offsetWidth/2),W-t.offsetWidth)+'px';t.style.top='4px'};rc.onpointerleave=e=>{if(e.pointerType==='mouse')t.style.display='none'}});
 }
 function openReport(id){
   const e=S.log.find(l=>l.id===id),all=getStreams(),st=all[id];if(!e||!st)return toast('Keine Detaildaten für diese Einheit');
@@ -1651,6 +1660,7 @@ function openReport(id){
   const route=e.route?getRoute(e.route):null;
   const kpi=(v,l,s='')=>`<div class="stat"><div class="l">${l}</div><div class="v">${v}</div>${s?`<div class="s">${s}</div>`:''}</div>`;
   const zmax=Math.max(...zt,...zp,1);
+  const hm=hasHr?hfMax():null,zh=HR_ZONES.map(()=>0);if(hm)hrs.forEach(x=>{if(x)zh[HR_ZONES.indexOf(hrZoneOf(x/hm.v))]++});const zhT=zh.reduce((x,y)=>x+y,0)||1,zhM=Math.max(...zh,1);
   openGen(`<div id="report">
    <div class="row" style="justify-content:space-between;align-items:flex-start"><div><h2 style="margin:0">${esc(e.name)}</h2>
      <div class="mut" style="font-size:13.5px">${new Date(e.date).toLocaleString('de-DE',{weekday:'long',day:'2-digit',month:'long',year:'numeric',hour:'2-digit',minute:'2-digit'})} · FTP ${ftp} W${e.full===false?' · abgebrochen':''}${meas?'':' · Sollwerte'}</div></div>
@@ -1661,13 +1671,17 @@ function openReport(id){
      ${hasHr?kpi(Math.round(avgHr),'Ø Puls',`max ${Math.max(...hrA)}`):''}${hasHr&&meas?kpi(de(np/avgHr,2),'Effizienz (NP/Puls)'):''}${dec!=null?kpi(de(dec)+' %','Entkopplung Pw:HR'):''}${avgCad?kpi(Math.round(avgCad),'Ø Kadenz',`max ${Math.max(...cadA)}`):''}</div>
    <div class="panel"><h3>Leistungsverlauf</h3><div class="legend"><span><i style="background:#1d3a50"></i>${meas?'Gefahren':'Soll'} (${b}-s-Mittel)</span>${tg?'<span><i style="background:linear-gradient(90deg,#3b82f6,#22c55e,#facc15,#f97316)"></i>Ziel, nach Zone gefärbt</span>':''}</div><div class="chart" id="rpP"></div>
      ${hasHr?`<div class="legend" style="margin-top:12px"><span><i style="background:#e0602f"></i>Puls (bpm)</span></div><div class="chart" id="rpH"></div>`:''}
-     ${cB?`<div class="legend" style="margin-top:12px"><span><i style="background:#2f7de1"></i>Kadenz (rpm)</span></div><div class="chart" id="rpC"></div>`:''}</div>
+     ${cB?`<div class="legend" style="margin-top:12px"><span><i style="background:#2f7de1"></i>Kadenz (rpm)</span></div><div class="chart" id="rpC"></div>`:''}
+     ${hasHr&&meas?`<h3 style="margin-top:16px">Watt &amp; Puls übereinander</h3><div class="legend"><span><i style="background:#1d3a50"></i>Leistung (W, links)</span><span><i style="background:#e0602f"></i>Puls (bpm, rechts)</span><span>geglättet, damit man sieht, ob der Puls bei gleicher Leistung wegläuft</span></div><div class="chart" id="rpPH"></div>`:''}</div>
    <div class="panel"><h3>Zeit in Wattzonen</h3>
      <table><tr><th>Zone</th><th style="width:45%"></th><th>Zeit</th><th>Anteil</th>${tg?'<th>Plan</th>':''}</tr>${ZONES.map((z,i)=>{const lo=i?Math.round((ZONES[i-1].max+.01)*ftp):0,hi=z.max>9?'+':'–'+Math.round(z.max*ftp);
        return`<tr><td><span class="zdot" style="background:${z.hex}"></span><b>${z.n}</b> ${z.name}<div class="mut" style="font-size:11.5px">${lo}${hi} W</div></td>
        <td><div style="position:relative;height:16px"><div style="height:16px;width:${zt[i]/zmax*100}%;background:${z.hex};border-radius:0 4px 4px 0;min-width:${zt[i]?2:0}px"></div>${tg?`<div title="Plan" style="position:absolute;top:-2px;height:20px;left:calc(${zp[i]/zmax*100}% - 1px);width:2px;background:#1d3a50;display:${zp[i]?'block':'none'}"></div>`:''}</div></td>
        <td>${fmtMin(zt[i])}</td><td>${Math.round(zt[i]/n*100)} %</td>${tg?`<td class="mut">${fmtMin(zp[i])}</td>`:''}</tr>`}).join('')}</table>
      ${tg?'<div class="mut" style="font-size:12px;margin-top:6px">Balken = gefahren · dunkler Strich = laut Plan</div>':''}</div>
+   ${hm?`<div class="panel"><h3>Zeit in Pulszonen</h3><table><tr><th>Zone</th><th style="width:45%"></th><th>Zeit</th><th>Anteil</th></tr>${HR_ZONES.map((z,i)=>{const lo=i?Math.round(HR_ZONES[i-1].max*hm.v)+1:0,hi=z.max>9?'+':'–'+Math.round(z.max*hm.v);
+       return`<tr><td><span class="zdot" style="background:${z.hex}"></span><b>${z.n}</b> ${z.name}<div class="mut" style="font-size:11.5px">${lo}${hi} bpm</div></td><td><div style="height:16px;width:${zh[i]/zhM*100}%;background:${z.hex};border-radius:0 4px 4px 0;min-width:${zh[i]?2:0}px"></div></td><td>${fmtMin(zh[i])}</td><td>${Math.round(zh[i]/zhT*100)} %</td></tr>`}).join('')}</table>
+     <div class="mut" style="font-size:12px;margin-top:6px">Bezogen auf HFmax ${hm.v} bpm (${hm.src}).</div></div>`:''}
    ${blocks.length?`<div class="panel"><h3>Belastungsblöcke</h3>${work.length?`<table><tr><th>Block</th><th>Dauer</th><th>Ziel</th><th>Ist</th><th>Δ</th>${hasHr?'<th>Puls</th>':''}${hasCad?'<th>Kadenz</th>':''}</tr>
      ${work.map((bk,wi)=>{const dd=bk.act-bk.tgt,ok=Math.abs(dd)<=bk.tgt*.03;return`<tr><td><span class="zdot" style="background:${zoneOf(bk.tgt/ftp).hex}"></span>${bk.l==='Konstant'?'Block '+(wi+1):esc(bk.l)} <span class="mut" style="font-size:12px">@ ${fmt(bk.a)}</span></td><td>${fmt(bk.b-bk.a)}</td><td>${bk.tgt} W</td><td><b>${bk.act} W</b></td>
        <td style="color:${!meas?'var(--mut)':ok?'var(--ok)':dd<0?'#1769d1':'#d1460c'}">${meas?(dd>0?'+':'')+dd:'–'}</td>${hasHr?`<td>${bk.hr??'–'}${bk.hrMax?` <span class="mut">/ ${bk.hrMax}</span>`:''}</td>`:''}${hasCad?`<td>${bk.cad??'–'}</td>`:''}</tr>`}).join('')}</table>
@@ -1682,6 +1696,7 @@ function openReport(id){
     tsChart($('#rpP'),{n,b,lines:[{v:pB,c:'#1d3a50',w:1.6}],area:tB,ftp,h:240,tip:tipP});
     if(hB)tsChart($('#rpH'),{n,b,lines:[{v:hB,c:'#e0602f',w:2}],h:130,unit:'bpm',band:[0,0],tip:tipP});
     if(cB)tsChart($('#rpC'),{n,b,lines:[{v:cB,c:'#2f7de1',w:1.6}],h:110,unit:'rpm',band:[0,0],tip:tipP});
+    if(hB&&meas){const b2=Math.max(30,Math.ceil(n/240)),pS=bucketize(ps,b2),hS=bucketize(hrs,b2);dualChart($('#rpPH'),{n,b:b2,a:pS,c:hS,h:200,tip:j=>`<b>${fmt(j*b2)}</b><br><span style="color:#1d3a50">■</span> Leistung: ${pS[j]!=null?Math.round(pS[j]):'–'} W<br><span style="color:#e0602f">■</span> Puls: ${hS[j]!=null?Math.round(hS[j]):'–'} bpm`})}
     if(rows.length)curveChart($('#rpCurve'),rows)});
   peerWire(()=>openReport(id));
   $('#rpFit').onclick=()=>exportFit(e);$('#rpGar').onclick=()=>toGarmin(e);$('#rpPrint').onclick=()=>window.print();
@@ -1933,7 +1948,7 @@ function buildWalkFit(e,st){
   const hdr=[14,0x10];const pv=2132;hdr.push(pv&255,pv>>8);const ds=out.length;hdr.push(ds&255,(ds>>8)&255,(ds>>16)&255,(ds>>>24)&255);hdr.push(46,70,73,84);
   const hc=fitCrc(hdr);hdr.push(hc&255,hc>>8);const all=hdr.concat(out);const c=fitCrc(all);all.push(c&255,c>>8);
   return new Uint8Array(all)}
-function wkFitName(e){const d=new Date(e.date);return`Pedalwerk_Laufband_${isoDate(d)}_${String(d.getHours()).padStart(2,'0')}${String(d.getMinutes()).padStart(2,'0')}${e.rname?'_'+safeName(e.rname):''}.fit`}
+function wkFitName(e){const d=new Date(e.date);return`Kurbelzeit_Laufband_${isoDate(d)}_${String(d.getHours()).padStart(2,'0')}${String(d.getMinutes()).padStart(2,'0')}${e.rname?'_'+safeName(e.rname):''}.fit`}
 function wkExportFit(e){const st=getStreams()[e.id];if(!st||!st.t)return toast('Für diese Einheit sind keine Sekundendaten gespeichert'),false;download(wkFitName(e),new Blob([buildWalkFit(e,st)]));return true}
 async function wkShareFit(e){const st=getStreams()[e.id];if(!st)return;const f=new File([buildWalkFit(e,st)],wkFitName(e),{type:'application/octet-stream'});
   try{await navigator.share({files:[f],title:f.name})}catch(err){if(err&&err.name!=='AbortError')toast('Teilen nicht möglich – nutze den Download')}}
@@ -2036,7 +2051,7 @@ function runWire(){const lv=d=>{S.runLv=Math.round(Math.max(.8,Math.min(1.3,(S.r
   if($('#rnSg'))$('#rnSg').onclick=()=>{S.wkPlan=$('#rnSg').dataset.id;save();renderWalk()};
   $$('[data-rfb]').forEach(b=>b.onclick=()=>{const w=WKL().find(x=>x.id===WK.lastId);if(w)runFeedback(w,b.dataset.rfb)});
   if($('#rn10'))$('#rn10').onclick=run10Dialog}
-function run10Dialog(){{openGen(`<h3>Deine 10-km-Zeit</h3><p class="mut" style="font-size:14px">Daraus rechnet Pedalwerk alle Lauftempi. Leer lassen, um die Garmin-Prognose zu nehmen.</p><input class="f" id="rnT" placeholder="z. B. 55:00" value="${S.run10k?wkTime(S.run10k):''}"><div class="row" style="margin-top:12px"><button class="btn pri" id="rnOk">Übernehmen</button></div>`);
+function run10Dialog(){{openGen(`<h3>Deine 10-km-Zeit</h3><p class="mut" style="font-size:14px">Daraus rechnet Kurbelzeit alle Lauftempi. Leer lassen, um die Garmin-Prognose zu nehmen.</p><input class="f" id="rnT" placeholder="z. B. 55:00" value="${S.run10k?wkTime(S.run10k):''}"><div class="row" style="margin-top:12px"><button class="btn pri" id="rnOk">Übernehmen</button></div>`);
     $('#rnOk').onclick=()=>{const s=$('#rnT').value.trim();if(!s)S.run10k=0;else{const q=s.split(':').map(Number),x=q.length===3?q[0]*3600+q[1]*60+q[2]:q.length===2?q[0]*60+q[1]:q[0]*60;if(!(x>=1500&&x<=7200))return toast('Bitte als Minuten:Sekunden eingeben, z. B. 55:00');S.run10k=x}
       S.runLv=1;save();closeGen();renderWalk()}}}
 function wkSteps(p){const o=[];if(p.seq){let t=0;return p.seq.map(([d,v,l,k])=>{const x={d,v,l,k,t0:t};t+=d;return x})}if(p.wu&&p.wu[0])o.push({d:p.wu[0],v:p.wu[1],l:'Einlaufen',k:'wu'});
@@ -2141,7 +2156,7 @@ function wkPlanPanel(){
      ${S.wkHr?`<div class="row" style="gap:8px;align-items:center;margin-top:6px;font-size:13.5px"><b id="wkHrS"></b>${BT.hrDev?'':'<button class="btn sm" id="wkHrB">Pulsgurt verbinden</button>'}</div>`:''}</div>`})()}
    <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center"><button class="btn sm" id="wkPlNew">+ Eigenes Intervall</button>${own?'<button class="btn sm" id="wkPlEd">Bearbeiten</button><button class="btn sm ghost" id="wkPlDel">Löschen</button>':''}
      <label class="mut" style="font-size:13px;margin-left:auto">Höchsttempo <input class="f" id="wkMx" type="number" min="1" max="25" step="0.5" value="${S.wkMax}" style="width:80px;display:inline-block"> km/h</label></div>
-   <div class="mut" style="font-size:12.5px;margin-top:8px;line-height:1.5">${!c?'Erst verbinden.':!WK.cp?'Dieses Band bietet über Bluetooth keine Steuerung (kein FTMS Control Point).':`Band: ${WK.rng?`${de(WK.rng.min,1)}–${de(WK.rng.max,1)} km/h`:'Tempobereich unbekannt'}. Das Tempo ändert sich in Schritten von höchstens 1 km/h. Der rote STOPP-Knopf hält das Band an. Bricht die Bluetooth-Verbindung ab, kann Pedalwerk das Band nicht mehr stoppen – dann am Band oder mit der Fernbedienung anhalten.`}</div></div>`}
+   <div class="mut" style="font-size:12.5px;margin-top:8px;line-height:1.5">${!c?'Erst verbinden.':!WK.cp?'Dieses Band bietet über Bluetooth keine Steuerung (kein FTMS Control Point).':`Band: ${WK.rng?`${de(WK.rng.min,1)}–${de(WK.rng.max,1)} km/h`:'Tempobereich unbekannt'}. Das Tempo ändert sich in Schritten von höchstens 1 km/h. Der rote STOPP-Knopf hält das Band an. Bricht die Bluetooth-Verbindung ab, kann Kurbelzeit das Band nicht mehr stoppen – dann am Band oder mit der Fernbedienung anhalten.`}</div></div>`}
 function wkPlanEdit(id){
   const p=(S.wkPlans||[]).find(x=>x.id===id)||{id:null,name:'Mein Intervall',wu:[300,3.5],n:6,on:[120,5],off:[120,3.5],cd:[300,3]};
   const f=(k,lab,a)=>`<div class="row" style="gap:8px;align-items:center;margin:6px 0;flex-wrap:wrap"><b style="width:110px">${lab}</b><input class="f" id="pe_${k}d" type="number" min="0" step="0.5" value="${a[0]/60}" style="width:80px"> min bei <input class="f" id="pe_${k}v" type="number" min="0.5" max="25" step="0.1" value="${a[1]}" style="width:80px"> km/h</div>`;
@@ -2511,6 +2526,83 @@ function barChart(el,data,{h=170}={}){
   el.innerHTML=`<svg viewBox="0 0 ${W} ${H}" height="${H}">${g}</svg>`;const tip=tipEl(el);
   el.querySelectorAll('[data-i]').forEach(r=>{r.onpointerenter=()=>{const i=+r.dataset.i,d=data[i];tip.innerHTML=`<b>Woche ab ${new Date(d.k).toLocaleDateString('de-DE',{day:'2-digit',month:'2-digit'})}</b><br>TSS ${d.v} · ${d.n} Einheit${d.n===1?'':'en'} · ${fmtMin(d.dur)}`;tip.style.display='block';const x=pl+i*bw+bw;tip.style.left=Math.min(x,W-tip.offsetWidth)+'px';tip.style.top='4px'};r.onpointerleave=e=>{if(e.pointerType==='mouse')tip.style.display='none'}});
 }
+/* ================= Watt & Puls ================= */
+const HR_ZONES=[{n:'Z1',max:.6,hex:'#8a8f98',name:'Regeneration'},{n:'Z2',max:.7,hex:'#3b82f6',name:'Grundlage'},{n:'Z3',max:.8,hex:'#22c55e',name:'Aerob'},{n:'Z4',max:.9,hex:'#f97316',name:'Schwelle'},{n:'Z5',max:9,hex:'#ef4444',name:'Maximal'}];
+const hrZoneOf=r=>HR_ZONES.find(z=>r<=z.max+1e-9);
+function hfMax(){const g=S.garRun||{};if(g.hfmax)return{v:g.hfmax,src:'aus Garmin'};
+  if(S.birthYear)return{v:Math.round(208-.7*(new Date().getFullYear()-S.birthYear)),src:'aus deinem Alter geschätzt'};
+  const m=Math.max(0,...S.log.map(l=>l.hrMax||0));return m>=140?{v:m,src:'höchster gemessener Puls'}:null}
+function wpWeeks(k=12){const L0=S.log.filter(l=>l.src!=='Soll'),out=[];
+  for(let i=k-1;i>=0;i--){const ws=weekKey(Date.now()-i*7*DAY),L=L0.filter(l=>weekKey(l.date)===ws);
+    const wavg=f=>{let s=0,d=0;L.forEach(l=>{const v=f(l);if(v){s+=v*(l.dur||1);d+=l.dur||1}});return d?s/d:null};
+    out.push({k:ws,lab:'KW'+isoWeek(ws),p:wavg(l=>l.avgP),hr:wavg(l=>l.hr),ef:wavg(l=>l.hr&&(l.np||l.avgP)?(l.np||l.avgP)/l.hr:null),n:L.length})}
+  return out}
+function wpLine(el,data,series,{h=190,dec=0}={}){
+  const W=el.clientWidth||700,H=h,pl=40,pr=10,pt=10,pb=22,iw=W-pl-pr,ih=H-pt-pb;
+  const vals=series.flatMap(s=>data.map(s.v)).filter(v=>v!=null);
+  if(!vals.length){el.innerHTML='<p class="mut" style="margin:6px 0;font-size:13.5px">Noch keine Einheiten mit diesen Werten in den letzten Wochen.</p>';return}
+  let mn=Math.min(...vals),mx=Math.max(...vals);const pad=(mx-mn)*.15||Math.max(.05,mx*.08);mn=Math.max(0,mn-pad);mx+=pad;
+  const st=niceStep(mx-mn);mn=Math.floor(mn/st)*st;mx=Math.ceil(mx/st)*st;if(mx===mn)mx=mn+st;
+  const X=i=>pl+(i+.5)/data.length*iw,Y=v=>pt+(mx-v)/(mx-mn)*ih,ad=st<1?dec:0;let g='';
+  for(let v=mn;v<=mx+1e-9;v+=st)g+=`<line x1="${pl}" x2="${W-pr}" y1="${Y(v)}" y2="${Y(v)}" stroke="#e1e9ee"/><text x="${pl-6}" y="${Y(v)+4}" fill="#546a7a" font-size="11" text-anchor="end">${de(v,ad)}</text>`;
+  data.forEach((d,i)=>{if(i%2===(data.length-1)%2)g+=`<text x="${X(i)}" y="${H-5}" fill="#546a7a" font-size="11" text-anchor="middle">${d.lab}</text>`});
+  series.forEach(s=>{let p='',pen=false;data.forEach((d,i)=>{const v=s.v(d);if(v==null){pen=false;return}p+=(pen?'L':'M')+X(i).toFixed(1)+' '+Y(v).toFixed(1);pen=true});
+    if(s.fill){const pts=data.map((d,i)=>[i,s.v(d)]).filter(q=>q[1]!=null);if(pts.length>1)g+=`<path d="M${X(pts[0][0])} ${pt+ih}${pts.map(q=>`L${X(q[0]).toFixed(1)} ${Y(q[1]).toFixed(1)}`).join('')}L${X(pts[pts.length-1][0])} ${pt+ih}Z" fill="${s.c}" opacity=".10"/>`}
+    g+=`<path d="${p}" fill="none" stroke="${s.c}" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>`+data.map((d,i)=>{const v=s.v(d);return v==null?'':`<circle cx="${X(i).toFixed(1)}" cy="${Y(v).toFixed(1)}" r="3.6" fill="${s.c}" stroke="#fff" stroke-width="1.5"/>`}).join('')});
+  data.forEach((d,i)=>g+=`<rect x="${pl+i/data.length*iw}" y="${pt}" width="${iw/data.length}" height="${ih}" fill="transparent" data-i="${i}"/>`);
+  el.innerHTML=`<svg viewBox="0 0 ${W} ${H}" height="${H}">${g}</svg>`;const tip=tipEl(el);
+  el.querySelectorAll('[data-i]').forEach(r=>{const show=()=>{const i=+r.dataset.i,d=data[i];
+    tip.innerHTML=`<b>Woche ab ${new Date(d.k).toLocaleDateString('de-DE',{day:'2-digit',month:'2-digit'})}</b>${series.map(s=>{const v=s.v(d);return`<br><span style="color:${s.c}">■</span> ${s.n}: ${v==null?'–':de(v,dec)+(s.u?' '+s.u:'')}`}).join('')}<br><span class="mut">${d.n} Einheit${d.n===1?'':'en'}</span>`;
+    tip.style.display='block';const x=X(i)+12;tip.style.left=(x+tip.offsetWidth>W?X(i)-tip.offsetWidth-12:x)+'px';tip.style.top='4px'};
+    r.onpointerenter=show;r.onpointerdown=show;r.onpointerleave=e=>{if(e.pointerType==='mouse')tip.style.display='none'}});
+}
+function dualChart(el,{n,b,a,c,h=200,tip}){
+  const W=el.clientWidth||860,H=h,pl=40,pr=40,pt=10,pb=22,iw=W-pl-pr,ih=H-pt-pb,k=a.length;
+  const sc=v=>{const x=v.filter(z=>z!=null);let mn=Math.min(...x),mx=Math.max(...x);const s=niceStep(mx-mn||10);mn=Math.floor(mn/s)*s;mx=Math.ceil(mx/s)*s;if(mx===mn)mx+=s;return{mn,mx,s}};
+  const A=sc(a),C=sc(c),X=j=>pl+(j+.5)*b/n*iw,YA=v=>pt+(A.mx-v)/(A.mx-A.mn)*ih,YC=v=>pt+(C.mx-v)/(C.mx-C.mn)*ih;let g='';
+  for(let v=A.mn;v<=A.mx+1e-9;v+=A.s)g+=`<line x1="${pl}" x2="${W-pr}" y1="${YA(v)}" y2="${YA(v)}" stroke="#e1e9ee"/><text x="${pl-6}" y="${YA(v)+4}" fill="#1d3a50" font-size="11" text-anchor="end">${Math.round(v)}</text>`;
+  for(let v=C.mn;v<=C.mx+1e-9;v+=C.s)g+=`<text x="${W-pr+6}" y="${YC(v)+4}" fill="#e0602f" font-size="11">${Math.round(v)}</text>`;
+  const tstep=[60,300,600,900,1800,3600].find(s=>n/s<=8)||3600;for(let s=0;s<=n;s+=tstep)g+=`<text x="${pl+s/n*iw}" y="${H-5}" fill="#546a7a" font-size="11" text-anchor="${s===0?'start':'middle'}">${fmtT(s)}</text>`;
+  const path=(v,Y,col,w)=>{let d='',pen=false;v.forEach((x,j)=>{if(x==null){pen=false;return}d+=(pen?'L':'M')+X(j).toFixed(1)+' '+Y(x).toFixed(1);pen=true});return`<path d="${d}" fill="none" stroke="${col}" stroke-width="${w}" stroke-linejoin="round"/>`};
+  g+=path(a,YA,'#1d3a50',2)+path(c,YC,'#e0602f',2.2);
+  g+=`<line class="xh" y1="${pt}" y2="${pt+ih}" stroke="#8399a8" stroke-dasharray="3 3" style="display:none"/>`;
+  el.innerHTML=`<svg viewBox="0 0 ${W} ${H}" height="${H}">${g}<rect class="hit" x="${pl}" y="${pt}" width="${iw}" height="${ih}" fill="transparent"/></svg>`;
+  const t=tipEl(el),xh=el.querySelector('.xh'),hit=el.querySelector('.hit');
+  hit.onpointermove=e=>{const r=el.getBoundingClientRect(),j=Math.max(0,Math.min(k-1,Math.floor((e.clientX-r.left-pl)/iw*n/b))),x=X(j);
+    xh.setAttribute('x1',x);xh.setAttribute('x2',x);xh.style.display='';t.innerHTML=tip(j);t.style.display='block';t.style.left=(x+12+t.offsetWidth>W?x-t.offsetWidth-12:x+12)+'px';t.style.top='4px'};
+  hit.onpointerdown=hit.onpointermove;hit.onpointerleave=e=>{if(e.pointerType==='mouse'){t.style.display='none';xh.style.display='none'}};
+}
+function zoneBar(sec,zones,lab){const tot=sec.reduce((x,y)=>x+y,0);if(!tot)return'';
+  return`<div class="zbar-l">${lab} <span class="mut" style="font-weight:400">· ${fmtMin(tot)}</span></div><div class="zbar">${sec.map((v,i)=>v?`<div style="flex:${v};background:${zones[i].hex}" title="${zones[i].n} ${zones[i].name}: ${fmtMin(v)} (${Math.round(v/tot*100)} %)">${v/tot>=.07?Math.round(v/tot*100)+' %':''}</div>`:'').join('')}</div>
+   <div class="zleg">${zones.map((z,i)=>`<span><i style="background:${z.hex}"></i>${z.n} ${z.name}${sec[i]?' · '+fmtMin(sec[i]):''}</span>`).join('')}</div>`}
+function wpZones(days=28){const all=getStreams(),hm=hfMax(),from=Date.now()-days*DAY,zw=ZONES.map(()=>0),zh=HR_ZONES.map(()=>0);
+  S.log.forEach(l=>{if(l.date<from||l.src==='Soll')return;const st=all[l.id];if(!st)return;const f=l.ftp||S.ftp;
+    (st.p||[]).forEach(p=>{zw[ZONES.indexOf(zoneOf((p||0)/f))]++});
+    if(hm&&st.hr)st.hr.forEach(x=>{if(x)zh[HR_ZONES.indexOf(hrZoneOf(x/hm.v))]++})});
+  return{zw,zh,hm}}
+function wpCurve(){const all=getStreams(),now=Date.now(),A=new Set(),B=new Set();
+  S.log.forEach(l=>{if(l.src==='Soll'||l.manual||!all[l.id])return;const age=now-l.date;if(age<=30*DAY)A.add(l.id);else if(age<=60*DAY)B.add(l.id)});
+  const best=(set,d)=>{let m=0;set.forEach(id=>{m=Math.max(m,bestOf(id,d))});return m};
+  return CURVE.map(([d,lab])=>({d,lab,cur:best(A,d),best:best(B,d)})).filter(r=>r.cur||r.best)}
+function renderWattPuls(){
+  const box=$('#wpBox');if(!box)return;
+  const Wk=wpWeeks(12),l4=Wk.slice(-4),p4=Wk.slice(-8,-4);
+  const avg=(a,k)=>{let s=0,n=0;a.forEach(w=>{if(w[k]!=null){s+=w[k]*w.n;n+=w.n}});return n?s/n:null};
+  const kp=(k,l,dec,u,good)=>{const a=avg(l4,k),b=avg(p4,k),d=a!=null&&b!=null?a-b:null,col=d==null||!good||Math.abs(d)<(dec?.01:1)?'var(--mut)':d>0?'var(--ok)':'#d1460c';
+    return`<div class="stat"><div class="l">${l}</div><div class="v">${a==null?'–':de(a,dec)+(u?' '+u:'')}</div><div class="s">${d==null?'letzte 4 Wochen':`<span style="color:${col}">${d>=0?'↗ +':'↘ '}${de(d,dec)}</span> vs. 4 Wochen davor`}</div></div>`};
+  const Z=wpZones(28),rows=wpCurve();
+  box.innerHTML=`<div class="stats">${kp('p','Ø Leistung (4 Wochen)',0,'W',1)}${kp('hr','Ø Puls (4 Wochen)',0,'bpm',0)}${kp('ef','Watt pro Herzschlag',2,'',1)}</div>
+   <div class="legend" style="margin-top:14px"><span><i style="background:#1d3a50"></i>Ø Leistung (W)</span><span><i style="background:#e0602f"></i>Ø Puls (bpm)</span></div><div class="chart" id="wpWk"></div>
+   <div class="legend" style="margin-top:14px"><span><i style="background:#0f8a4b"></i>Watt pro Herzschlag (NP ÷ Ø Puls)</span></div><div class="chart" id="wpEf"></div>
+   <div class="mut" style="font-size:12.5px;margin-top:4px">Steigt die grüne Linie, trittst du bei gleichem Puls mehr Watt: Deine Ausdauer wird besser.</div>
+   <h3 style="margin-top:18px">Zeit in Zonen · letzte 4 Wochen</h3>
+   ${zoneBar(Z.zw,ZONES,'Wattzonen')||'<p class="mut" style="font-size:13.5px">Keine Detaildaten in den letzten 4 Wochen.</p>'}
+   ${Z.hm?zoneBar(Z.zh,HR_ZONES,'Pulszonen')+`<div class="mut" style="font-size:12px">Pulszonen bezogen auf HFmax ${Z.hm.v} bpm (${Z.hm.src}).</div>`:'<div class="mut" style="font-size:12.5px;margin-top:6px">Pulszonen erscheinen, sobald deine maximale Herzfrequenz bekannt ist (Garmin, Geburtsjahr oder ein gemessener Puls ab 140).</div>'}
+   ${rows.length>1?`<h3 style="margin-top:18px">Leistungskurve · letzte 30 Tage vs. davor</h3><div class="legend"><span><i style="background:#e0602f"></i>Letzte 30 Tage</span><span><i style="background:#2f7de1"></i>30–60 Tage davor</span></div><div class="chart" id="wpCurve"></div>`:''}`;
+  wpLine($('#wpWk'),Wk,[{n:'Ø Leistung',c:'#1d3a50',u:'W',v:w=>w.p},{n:'Ø Puls',c:'#e0602f',u:'bpm',v:w=>w.hr}],{h:200});
+  wpLine($('#wpEf'),Wk,[{n:'Watt pro Herzschlag',c:'#0f8a4b',v:w=>w.ef,fill:1}],{h:140,dec:2});
+  if(rows.length>1)curveChart($('#wpCurve'),rows,['Letzte 30 Tage','30–60 Tage davor']);
+}
 function renderFitness(){
   const P90=pmc(90),cur=P90[P90.length-1],wk=weekKey(Date.now());
   const LL=loadLog(),thisW=LL.filter(l=>weekKey(l.date)===wk),fl=formLabel(cur.ctl-cur.atl),nW=thisW.filter(l=>l.walk).length;
@@ -2526,6 +2618,7 @@ function renderFitness(){
   lineChart($('#tsbChart'),P90,[{n:'Form',c:'#546a7a',v:p=>p.tsb}],{h:130,zero:true,area:(X,Y,mn,mx)=>`<rect x="${X(0)}" y="${Y(-10)}" width="${X(P90.length-1)-X(0)}" height="${Y(-30)-Y(-10)}" fill="#22c55e" opacity=".08"/><text x="${X(0)+4}" y="${Y(-10)+12}" fill="#0f8a4b" font-size="10">produktiv</text>`});
   const weeks=[];for(let k=11;k>=0;k--){const ws=weekKey(Date.now()-k*7*DAY),L=LL.filter(l=>weekKey(l.date)===ws);weeks.push({k:ws,v:L.reduce((a,l)=>a+(l.tss||0),0),n:L.length,dur:L.reduce((a,l)=>a+l.dur,0),lab:'KW'+isoWeek(ws)})}
   barChart($('#weekChart'),weeks);
+  renderWattPuls();
   $('#ftpHist').innerHTML='FTP-Verlauf: '+S.ftpHist.slice(-8).map(h=>`${new Date(h.date).toLocaleDateString('de-DE',{day:'2-digit',month:'2-digit',year:'2-digit'})}: <b style="color:var(--text)">${h.ftp} W</b>`).join(' → ');
   $('#zoneTbl').innerHTML=`<tr><th>Zone</th><th>Name</th><th>% FTP</th><th>Watt</th></tr>`+ZONES.map((z,i)=>{const lo=i?ZONES[i-1].max+.01:0,hi=z.max;return`<tr><td><span class="zdot" style="background:${z.hex}"></span>${z.n}</td><td>${z.name}</td><td>${Math.round(lo*100)}${hi>9?'+':'–'+Math.round(hi*100)} %</td><td>${Math.round(lo*S.ftp)}${hi>9?'+':'–'+Math.round(hi*S.ftp)} W</td></tr>`}).join('');
   const streams=getStreams();
@@ -2553,7 +2646,7 @@ function calc(){const r=+$('#calcRamp').value,t=+$('#calc20').value,f=r?Math.rou
   $('#calcOut').innerHTML=f?`Neue FTP: ${f} W <span class="mut" style="font-size:15px">(${f>=S.ftp?'+':''}${f-S.ftp} W${S.weight?` · ${de(f/S.weight,2)} W/kg`:''})</span>`:'–';return f}
 $('#calcRamp').oninput=calc;$('#calc20').oninput=calc;
 $('#calcApply').onclick=()=>{const f=calc();if(!f)return toast('Erst einen Wert eintragen');setFtp(f);toast(`FTP ${f} W übernommen`)};
-function doBackup(){download(`Pedalwerk_Backup_${isoDate()}.json`,JSON.stringify({...S,routes:ROUTES,streams:getStreams()}),'application/json');S.lastBackup=Date.now();S.backupNag=null;save()}
+function doBackup(){download(`Kurbelzeit_Backup_${isoDate()}.json`,JSON.stringify({...S,routes:ROUTES,streams:getStreams()}),'application/json');S.lastBackup=Date.now();S.backupNag=null;save()}
 $('#backupBtn').onclick=doBackup;
 // Erinnerung: nach 5 neuen Einheiten bzw. 14 Tagen ohne Backup (nach „Später“ frühestens wieder in 7 Tagen)
 function backupReminder(){const lb=S.lastBackup||0,nu=S.log.filter(l=>l.date>lb).length;
@@ -2692,7 +2785,7 @@ function renderXp(){const L=liveStats();const xp=L?xpOf({dur:L.ps.length,tss:L.t
 // 1) Der komplette Zustand wird zusätzlich in IndexedDB gespiegelt und beim Start zusammengeführt.
 // 2) Ein laufendes Training wird alle 15 s zwischengespeichert und nach einem Absturz angeboten.
 // 3) Sekundendaten ohne Logbuch-Eintrag (Eintrag verloren, Daten noch da) werden wieder eingetragen.
-// 4) Optional schreibt Pedalwerk nach jedem Training automatisch eine Backup-Datei auf die Festplatte.
+// 4) Optional schreibt Kurbelzeit nach jedem Training automatisch eine Backup-Datei auf die Festplatte.
 const _saveLS=save;
 save=function(){S.savedAt=Date.now();_saveLS();if(DB.db){try{const snap=JSON.parse(JSON.stringify(S));idbTx('kv','readwrite',t=>t.objectStore('kv').put(snap,'state')).catch(e=>console.warn('Spiegel',e))}catch(e){}}autoBackupCheck()};
 function mergeState(o){if(!o||typeof o!=='object')return 0;let added=0;
@@ -2776,8 +2869,8 @@ function renderAutoBk(){const row=$('#autoBkRow'),inf=$('#autoBkInfo');if(!row)r
   if(!autoBkSupported()){row.innerHTML='';inf.textContent='Automatische Backup-Datei: in diesem Browser nicht verfügbar (geht in Chrome und Edge).';return}
   row.innerHTML=AB.h?`<button class="btn" id="abNow">💾 Backup-Datei jetzt aktualisieren</button><button class="btn ghost" id="abSet">Andere Datei wählen</button><button class="btn ghost" id="abOff">Aus</button>`:`<button class="btn pri" id="abSet">💾 Automatisches Backup einrichten</button>`;
   inf.innerHTML=AB.h?(AB.ok?`Nach jedem Training wird <b>${esc(AB.h.name)}</b> automatisch aktualisiert${S.lastBackup?` · zuletzt ${new Date(S.lastBackup).toLocaleString('de-DE',{dateStyle:'short',timeStyle:'short'})}`:''}.`:`<b>${esc(AB.h.name)}</b> ist eingerichtet, braucht nach dem Neustart des Browsers aber einmal deine Freigabe – tippe auf „jetzt aktualisieren“.`)
-    :'Empfohlen: Pedalwerk schreibt nach jedem Training eine Backup-Datei auf deine Festplatte (z. B. in „Dokumente“). Selbst wenn der Browser seine Daten verliert, ist dann nichts weg.';
-  if($('#abSet'))$('#abSet').onclick=async()=>{try{const h=await window.showSaveFilePicker({suggestedName:'Pedalwerk_Backup_automatisch.json',types:[{description:'Pedalwerk-Backup',accept:{'application/json':['.json']}}]});
+    :'Empfohlen: Kurbelzeit schreibt nach jedem Training eine Backup-Datei auf deine Festplatte (z. B. in „Dokumente“). Selbst wenn der Browser seine Daten verliert, ist dann nichts weg.';
+  if($('#abSet'))$('#abSet').onclick=async()=>{try{const h=await window.showSaveFilePicker({suggestedName:'Kurbelzeit_Backup_automatisch.json',types:[{description:'Kurbelzeit-Backup',accept:{'application/json':['.json']}}]});
     AB.h=h;await idbTx('kv','readwrite',t=>t.objectStore('kv').put(h,'bkHandle'));AB.lastLen=S.log.length;if(await autoBackupWrite(true))toast('💾 Automatisches Backup eingerichtet',2500)}catch(e){if(e.name!=='AbortError')toast('Konnte Datei nicht einrichten')}};
   if($('#abNow'))$('#abNow').onclick=async()=>{if(await autoBackupWrite(true))toast('💾 Backup-Datei aktualisiert',1800);else toast('Keine Freigabe für die Datei')};
   if($('#abOff'))$('#abOff').onclick=async()=>{AB.h=null;AB.ok=false;try{await idbTx('kv','readwrite',t=>t.objectStore('kv').delete('bkHandle'))}catch(e){}renderAutoBk()}}
@@ -2797,7 +2890,7 @@ function zoneWorkout(z,min,hrCap,vari){const d=ZT[z],main=Math.max(5,min-15),seg
     else segs.push(SS(bl,d.p,txt))}
   segs.push(CD(5,d.p-.08,.40));
   return{id:`zone-${z}-${min}-${vari}${hrCap?'-hr'+hrCap:''}`,name:`${d.n.split(' · ')[1]} ${min}′${hrCap?` · max ${hrCap} bpm`:''}`,cat:'Zonentraining',zone:z,hrCap:hrCap||null,
-    desc:`${min} min ${d.n} (${Math.round(d.lo*S.ftp)}–${Math.round(d.hi*S.ftp)} W)${hrCap?`, Puls-Obergrenze ${hrCap} bpm – liegt der Puls darüber, senkt Pedalwerk die Watt`:''}.`,segs}}
+    desc:`${min} min ${d.n} (${Math.round(d.lo*S.ftp)}–${Math.round(d.hi*S.ftp)} W)${hrCap?`, Puls-Obergrenze ${hrCap} bpm – liegt der Puls darüber, senkt Kurbelzeit die Watt`:''}.`,segs}}
 function renderZone(){if(!$('#zZone'))return;const st=S.zone||{};
   $('#zZone').innerHTML=Object.entries(ZT).map(([k,v])=>`<span class="chip ${k===zSel?'on':''}" data-z="${k}">${v.n}</span>`).join('');
   $('#zDur').innerHTML=[30,45,60,75,90,120,150,180].map(v=>`<option value="${v}" ${v===(st.min||90)?'selected':''}>${v} min</option>`).join('');
@@ -2820,7 +2913,7 @@ const _renderAllZ=renderAll;renderAll=function(){_renderAllZ();renderZone();rend
 
 /* ================= Coach: Bereitschaft, Belastung und Tagesvorschlag =================
    Angelehnt an die Übersicht einer Sportuhr, gerechnet nur aus dem Logbuch (TSS, Intensität, RPE, Sekundendaten).
-   Schlaf, Herzfrequenzvariabilität und Stress kennt Pedalwerk nicht. */
+   Schlaf, Herzfrequenzvariabilität und Stress kennt Kurbelzeit nicht. */
 const LOADF={low:{n:'Grundlage',c:'#2f8fe8',lo:.45,hi:.75},high:{n:'Tempo bis VO2max',c:'#f08a1d',lo:.20,hi:.45},ana:{n:'Anaerob',c:'#8656e0',lo:.03,hi:.12}};
 const HARD=new Set(['ss','ssl','thr','vo2','vo2s']);
 const TCOL={ss:'#f5b800',ssl:'#f5b800',thr:'#f5b800',vo2:'#f97316',vo2s:'#ef4444',tmp:'#22c55e',end:'#3b82f6',rcv:'#9aa9b5'};
@@ -2900,7 +2993,7 @@ function renderCoach(){const el=$('#coach');if(!el)return;
   el.querySelectorAll('[data-w]').forEach(b=>b.onclick=()=>openDetail(b.dataset.w));
   $('#cReady').onclick=()=>openGen(`<div class="row" style="justify-content:space-between"><h3 style="margin:0">Trainingsbereitschaft: ${s.ready} von 100</h3><button class="btn sm ghost" onclick="closeGen()">✕</button></div>
    <div class="seglist"><div><span>Ausgangswert</span><b>100</b></div>${s.parts.map(p=>`<div><span>${p[0]}</span><b>${p[1]||'±0'}</b></div>`).join('')}</div>
-   <p class="mut" style="font-size:14px;line-height:1.5">Berechnet aus deinem Logbuch: Trainingslast, Intensität und deinem RPE-Wert. Schlaf, Stress und Herzfrequenzvariabilität kennt Pedalwerk nicht. Fühlst du dich müde oder krank, zählt dein Gefühl mehr als die Zahl.${s.thin?' Bisher liegen wenige Einheiten vor, deshalb sind die Werte noch grob.':''}</p>`);
+   <p class="mut" style="font-size:14px;line-height:1.5">Berechnet aus deinem Logbuch: Trainingslast, Intensität und deinem RPE-Wert. Schlaf, Stress und Herzfrequenzvariabilität kennt Kurbelzeit nicht. Fühlst du dich müde oder krank, zählt dein Gefühl mehr als die Zahl.${s.thin?' Bisher liegen wenige Einheiten vor, deshalb sind die Werte noch grob.':''}</p>`);
 }
 $('#mkSeg').onclick=e=>{const b=e.target.closest('[data-mk]');if(!b)return;$$('#mkSeg button').forEach(x=>x.classList.toggle('on',x===b));$$('[data-mkp]').forEach(x=>x.hidden=x.dataset.mkp!==b.dataset.mk)};
 

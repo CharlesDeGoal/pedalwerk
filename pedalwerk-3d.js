@@ -1,5 +1,5 @@
 'use strict';
-// ===== Pedalwerk 3D =====
+// ===== Kurbelzeit 3D =====
 // Baut aus der GPX-Route eine 3D-Welt (Straße, Gelände, Wald, Himmel) und lässt dich
 // darin fahren. Läuft hinter der Player-Oberfläche; Position kommt aus P.dist.
 // Three.js (r128) wird beim ersten Öffnen vom CDN geladen – wie Leaflet für die Karte.
@@ -851,7 +851,7 @@
     const c = w.board.c, x = c.getContext('2d'), W2 = c.width, H2 = c.height;
     x.fillStyle = '#05080c'; x.fillRect(0, 0, W2, H2);
     // Zeile 1: Name, Abstand zum Tempomacher, Uhrzeit
-    x.fillStyle = '#ffb020'; x.font = 'bold 50px system-ui,sans-serif'; x.textAlign = 'left'; x.fillText('PEDALWERK ARENA', 36, 64);
+    x.fillStyle = '#ffb020'; x.font = 'bold 50px system-ui,sans-serif'; x.textAlign = 'left'; x.fillText('KURBELZEIT ARENA', 36, 64);
     if (B.gap) { x.textAlign = 'center'; x.fillStyle = B.gapC || '#7ee08a'; x.font = 'bold 46px system-ui,sans-serif'; x.fillText(B.gap, W2 / 2 + 110, 64); }
     x.textAlign = 'right'; x.fillStyle = '#9fb3c8'; x.font = 'bold 46px system-ui,sans-serif'; x.fillText(B.clock, W2 - 36, 64);
     // Zeile 2: Runde groß

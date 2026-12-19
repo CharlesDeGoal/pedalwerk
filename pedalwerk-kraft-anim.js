@@ -1,5 +1,5 @@
 'use strict';
-// ===== Pedalwerk · Kraft · Übungsanimationen =====
+// ===== Kurbelzeit · Kraft · Übungsanimationen =====
 // Schematische Strichfiguren (Seitenansicht, Blick nach rechts; einige von vorn). Jede Vorlage besteht aus
 // Schlüsselbildern mit Hüfte (h), Schulter (s), Füßen (f1 nah, f2 fern) und Händen (w1, w2). Knie und Ellbogen
 // rechnet eine Zwei-Gelenk-Kinematik aus, dazwischen wird weich übergeblendet. Kein Internet, keine fremden Bilder.

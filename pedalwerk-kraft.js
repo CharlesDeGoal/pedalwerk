@@ -1,5 +1,5 @@
 'use strict';
-// ===== Pedalwerk · Kraft =====
+// ===== Kurbelzeit · Kraft =====
 // Übernommen aus der Hantelbank-App (07_Hantelbank): Übungsbibliothek, Pläne A/B, freies Training, Supersätze,
 // EMOM/AMRAP, Pausenuhr, Gewichtsvorschläge, Verlauf, Auswertung und CSV-Export für die Shiny-App.
 // Belastung nach Foster (Session-RPE): Anstrengung der ganzen Einheit auf der CR-10-Skala × Dauer in Minuten
@@ -415,7 +415,7 @@
   function saveDraft() { try { if (D) localStorage.setItem(dkey(), JSON.stringify(D)); else localStorage.removeItem(dkey()); } catch (e) { toast('Speichern fehlgeschlagen'); } }
   const draftOf = id => { try { return !!localStorage.getItem(id === 'u1' ? DKEY0 : DKEY0 + '_' + id); } catch (e) { return false; } };
   function setUser(id) { saveDraft(); try { localStorage.setItem(UKEY, id); } catch (e) { } loadDraft(); REST = null; GEN.plan = null; STAT.ex = null; if (D && D.blocks) wake(true); }
-  function commit() { save(); }   // Pedalwerk-Speichern: Backup-Spiegel, Dropbox-Abgleich
+  function commit() { save(); }   // Kurbelzeit-Speichern: Backup-Spiegel, Dropbox-Abgleich
 
   /* ================= Historie / Progression ================= */
   const sessionsDesc = ex => MY().filter(s => s.id !== ex).sort((a, b) => (b.start || 0) - (a.start || 0));
@@ -530,7 +530,7 @@
   }
   setInterval(() => { restTick(); blockTick(); const t = document.getElementById('krEl'); if (t && D) t.textContent = mmss((Date.now() - D.start) / 1000); }, 250);
 
-  /* ================= Diagramme (helles Pedalwerk-Design) ================= */
+  /* ================= Diagramme (helles Kurbelzeit-Design) ================= */
   function barChart(data, dec = 0) {
     const W = 320, H = 150, pl = 6, pb = 22, pt = 18, n = data.length, mx = Math.max(1, ...data.map(d => d.v)), bw = (W - pl * 2) / n;
     let s = `<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-height:220px">`;
@@ -646,7 +646,7 @@
     const p = GEN.plan || (GEN.plan = generate()), sel = genSel(), pre = presetList();
     const same = v => v.length === sel.size && v.every(id => sel.has(id));
     let h = `<div class="panel"><div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap"><h3 style="margin:0">Workout nach Bedingungen</h3><button class="btn sm" data-kr="genBack">Zurück</button></div>
-      <div class="mut" style="font-size:13.5px;margin:4px 0 4px">Wähle, was heute verfügbar ist. Pedalwerk stellt ein Workout aus passenden Übungen zusammen und setzt die Gewichte ein. Sind die Gewichte leicht, gibt es mehr Wiederholungen, langsames Absenken und eher einbeinige Übungen.</div>
+      <div class="mut" style="font-size:13.5px;margin:4px 0 4px">Wähle, was heute verfügbar ist. Kurbelzeit stellt ein Workout aus passenden Übungen zusammen und setzt die Gewichte ein. Sind die Gewichte leicht, gibt es mehr Wiederholungen, langsames Absenken und eher einbeinige Übungen.</div>
       <div class="kr-gh">Schnellauswahl</div><div class="row" style="gap:6px;flex-wrap:wrap">${pre.map(([l, v], i) => `<button class="chip${same(v) ? ' on' : ''}" data-kr="genPre" data-i="${i}">${esc(l)}</button>`).join('')}</div>
       <div class="kr-gh">Heute verfügbar</div><div class="row" style="gap:6px;flex-wrap:wrap">${INV().map(i => `<button class="chip${sel.has(i.id) ? ' on' : ''}" data-kr="genItem" data-id="${i.id}">${esc(invLabel(i))}</button>`).join('')}</div>
       <div class="kr-gh">Dauer und Schwerpunkt</div><div class="row" style="gap:6px;flex-wrap:wrap">${[20, 30, 45].map(m => `<button class="chip${GEN.dur === m ? ' on' : ''}" data-kr="genDur" data-m="${m}">${m} Min</button>`).join('')}<span style="width:8px"></span>${Object.entries(FOC).map(([k, v]) => `<button class="chip${GEN.foc === k ? ' on' : ''}" data-kr="genFoc" data-f="${k}">${v[0]}</button>`).join('')}</div>
@@ -817,7 +817,7 @@
       ${own.length ? own.map(e => `<div class="kr-opt" data-kr="libinfo" data-id="${e.id}"><div><b>${esc(e.name)}</b><div class="mut" style="font-size:13px">${esc(GRP[e.g] || '')} · ${esc(e.equip)}</div></div><span class="mut">›</span></div>`).join('') : '<div class="mut" style="font-size:13.5px;margin-top:6px">Fehlt dir eine Übung? Lege sie hier an – mit Muskelgruppe, Erfassung (Gewicht, Wiederholungen oder Zeit) und auf Wunsch einer passenden Animation.</div>'}</div>
       <div class="panel"><h3 style="margin:0 0 6px">Übungsbibliothek (${exAll().length}, davon ${nAnim} mit Animation)</h3><input class="f" type="search" placeholder="Suchen …" value="${esc(LIBQ)}" data-kin="libq" style="margin-bottom:6px;text-align:left">${G.length ? `<div class="mut" style="font-size:12.5px">Gefiltert nach deinen Geräten.</div>` : ''}
       <div id="krLib">${libList(libFiltered())}</div></div>
-      <div class="panel"><h3 style="margin:0 0 4px">Daten</h3><div class="mut" style="font-size:13.5px;margin-bottom:8px">Krafteinheiten, eigene Übungen und Trainings gehören zu deinen Pedalwerk-Daten: Sie sind im Backup und werden über Dropbox mit dem iPad abgeglichen.
+      <div class="panel"><h3 style="margin:0 0 4px">Daten</h3><div class="mut" style="font-size:13.5px;margin-bottom:8px">Krafteinheiten, eigene Übungen und Trainings gehören zu deinen Kurbelzeit-Daten: Sie sind im Backup und werden über Dropbox mit dem iPad abgeglichen.
       Für die Shiny-App gibt es die Sätze als CSV im gewohnten Format, mit zwei neuen Spalten (rpe, last_au)${window.PW_WRITE_QUIET ? '. Die Mac-App aktualisiert sie nach jeder Einheit still im Export-Ordner von Dokumente/Pedalwerk' : ''}.</div>
       <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn pri" data-kr="exSets">Sätze als CSV (für Shiny)</button><button class="btn" data-kr="exLib">Übungsliste als CSV</button></div>
       <div class="mut" style="font-size:13px;margin-top:8px">${MY().length} Einheiten · ${allRows().length} Zeilen gespeichert</div></div>
@@ -827,7 +827,7 @@
     return h;
   }
 
-  /* ================= Dialoge (Pedalwerk-Dialog #mGen) ================= */
+  /* ================= Dialoge (Kurbelzeit-Dialog #mGen) ================= */
   function gen(html) { openGen(html); anims(document.getElementById('genBody')); }
   // Übungsauswahl für: Zusatzübung (extra), Tausch im Training (swap), Planeditor hinzufügen (edadd) / ändern (edswap)
   let PICK = null, PICKALL = false, PICKQ = '';
@@ -1110,7 +1110,7 @@
   document.getElementById('krRSkip').onclick = () => { REST = null; restTick(); };
   if (D && D.blocks) wake(true);
 
-  // Schnittstelle für Pedalwerk
+  // Schnittstelle für Kurbelzeit
   window.KR = {
     render,
     // Krafteinheiten der letzten n Tage (für die Laufvorschläge)
