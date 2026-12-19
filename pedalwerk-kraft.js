@@ -230,7 +230,7 @@
   }
   // Passt die Übung zu den heute verfügbaren Gewichten? → {mode: ok|light|heavy|bw, w, c} oder null
   function genFit(e, sel) {
-    if (e.gone || e.g === 'MO' || NOGEN.has(e.id) || (!GEN.over && OVER.has(e.id))) return null;
+    if (e.gone || e.g === 'MO' || NOGEN.has(e.id) || (S.kNoGen || []).includes(e.id) || (!GEN.over && OVER.has(e.id))) return null;
     let kinds = null, optional = false;
     for (const part of (e.equip || '').split('+')) {
       const ks = part.split('/').map(a => altKind(a.trim())), wk = ks.filter(k => k === 'D' || k === 'K' || k === 'L');
@@ -290,10 +290,40 @@
       if (e.pat === 'kondi' && f.mode === 'bw' && !hold && DIFF[e.id] < 1) s.per = H ? 30 : 25;
     }
     const ball = /swing|clean|snatch|thruster|jump|skater|burpee|climber/.test(e.id), tempo = H ? ' · 3 Sek. ab, 1 Sek. Pause unten' : ' · 3 Sek. absenken';
-    if (f.w != null) s.note = `${kgS(f.w)} kg${f.c === 2 ? ' je Hand' : ''}` + (f.mode === 'light' ? (ball ? ' · explosiv' : tempo) : f.mode === 'heavy' ? ' · schwer: sauber bleiben' : '');
+    if (f.w != null) s.note = `${kgS(f.w)} kg${f.c === 2 ? ' je Hand' : ''}` + (f.mode === 'light' ? (ball ? ' · explosiv' : hold ? '' : tempo) : f.mode === 'heavy' ? ' · schwer: sauber bleiben' : '');
     else if (f.mode === 'bw' && k === 's' && !hold && !ball && e.pat !== 'kondi') s.note = H ? '3 Sek. absenken, 1 Sek. halten' : '3 Sek. absenken';
     if (s.target && s.note) s.target += ' · ' + s.note;
     return s;
+  }
+  function genScore(e, f, k, hasW) {
+    let sc = f.mode === 'bw' ? (hasW && e.pat !== 'core' && e.pat !== 'kondi' ? 1.6 : 2.8) : f.mode === 'ok' ? 3 : f.mode === 'light' ? 2.3 : 1.9;
+    if (k !== 's' && e.type === 'hold' && !e.loaded) sc -= .6;   // im EMOM/AMRAP lieber Wiederholungen
+    return sc + (DIFF[e.id] || 0) * (GEN.lvl === 'h' ? 1.3 : 1);
+  }
+  // Ersatzvorschläge für eine Übung im Vorschlag: gleiche Bewegung zuerst, dann andere passende
+  function genAlts(bi, si) {
+    const p = GEN.plan, sl = p.blocks[bi].slots[si], cur = EX[sl.ex], sel = genSel(), k = sl.k || 's', pats = (sl.pp || cur.pat).split('|');
+    const used = new Set(p.blocks.flatMap(b => b.slots.map(x => x.ex)));
+    const L = exAll().filter(e => !used.has(e.id)).map(e => ({ e, f: genFit(e, sel) })).filter(x => x.f)
+      .map(x => Object.assign(x, { sc: genScore(x.e, x.f, k, sel.size > 0) + (x.e.g === cur.g ? .5 : 0) })).sort((a, b) => b.sc - a.sc);
+    return { same: L.filter(x => pats.includes(x.e.pat)).slice(0, 8), other: L.filter(x => !pats.includes(x.e.pat) && x.e.pat !== 'mobil').slice(0, 10) };
+  }
+  function genSlotInfo(s, kind) { const e = EX[s.ex]; return kind === 'superset' ? s.target : s.per + (e.type === 'hold' ? ' Sek.' : ' Wdh') + (e.side ? ' pro Seite' : '') + (s.note ? ' · ' + s.note : ''); }
+  function genSwapSheet(bi, si) {
+    const p = GEN.plan, b = p.blocks[bi], cur = EX[b.slots[si].ex], k = b.slots[si].k || 's', A = genAlts(bi, si);
+    const row = x => { const ns = genSlot(x.e, x.f, k); return `<div class="kr-opt" data-kr="genPick" data-b="${bi}" data-s="${si}" data-id="${x.e.id}"><div class="kr-sh" style="flex:1;min-width:0">${thumb(x.e)}<div style="min-width:0"><b>${esc(x.e.name)}</b><div class="mut" style="font-size:13px">${esc(genSlotInfo(ns, b.kind))}</div></div></div></div>`; };
+    gen(`<h3>${esc(cur.name)} ersetzen</h3><div class="mut" style="font-size:13.5px;margin-bottom:6px">Vorschläge passend zu deinen Gewichten von heute, Gewicht und Wiederholungen werden angepasst.</div>
+      <label class="row mut" style="gap:8px;margin:4px 0 8px;font-size:13.5px"><input type="checkbox" id="krNoGen"> ${esc(cur.name)} künftig nicht mehr vorschlagen</label>
+      <div class="kr-scroll">${A.same.length ? `<div class="kr-gh">Gleiche Bewegung (${PATL[cur.pat] || ''})</div>` + A.same.map(row).join('') : ''}${A.other.length ? '<div class="kr-gh">Andere passende Übungen</div>' + A.other.map(row).join('') : ''}${A.same.length || A.other.length ? '' : '<div class="mut">Keine passende Übung gefunden.</div>'}</div>
+      <div class="row" style="gap:8px;margin-top:10px;flex-wrap:wrap"><button class="btn" data-kr="genAll" data-b="${bi}" data-s="${si}">Alle Übungen durchsuchen</button><button class="btn" data-kr="genDrop" data-b="${bi}" data-s="${si}">Übung weglassen</button><button class="btn" data-kr="close">Abbrechen</button></div>`);
+    anims(document.getElementById('genBody'));
+  }
+  function genReplace(bi, si, id) {
+    const b = GEN.plan.blocks[bi], old = b.slots[si], ng = document.getElementById('krNoGen');
+    if (ng && ng.checked) { S.kNoGen = [...new Set((S.kNoGen || []).concat(old.ex))]; commit(); }
+    if (id == null) { b.slots.splice(si, 1); if (!b.slots.length) GEN.plan.blocks.splice(bi, 1); }
+    else { const e = EX[id], f = genFit(e, genSel()) || { mode: 'bw' }; b.slots[si] = Object.assign(genSlot(e, f, old.k || 's'), { pp: old.pp, k: old.k }); }
+    closeGen(); render();
   }
   function generate() {
     const sel = genSel(), R = rng(GEN.seed), used = new Set(), [fname, PAT] = FOC[GEN.foc], lay = (GEN.foc === 'ko' ? LAYKO : LAY)[GEN.dur], all = exAll(), hasW = sel.size > 0;
@@ -302,10 +332,7 @@
       for (const e of all) {
         if (used.has(e.id) || !pats.split('|').includes(e.pat)) continue;
         const f = genFit(e, sel); if (!f) continue;
-        let sc = f.mode === 'bw' ? (hasW && e.pat !== 'core' && e.pat !== 'kondi' ? 1.6 : 2.8) : f.mode === 'ok' ? 3 : f.mode === 'light' ? 2.3 : 1.9;
-        if (k !== 's' && e.type === 'hold' && !e.loaded) sc -= .6;   // im EMOM/AMRAP lieber Wiederholungen
-        sc += (DIFF[e.id] || 0) * (GEN.lvl === 'h' ? 1.3 : 1);
-        sc += R() * 1.2;
+        const sc = genScore(e, f, k, hasW) + R() * 1.2;
         if (sc > bs) { bs = sc; best = { e, f }; }
       }
       if (best) used.add(best.e.id); return best;
@@ -313,7 +340,7 @@
     const blocks = [];
     lay.forEach(([k, pi, x, rest], bi) => {
       const slots = [];
-      for (const pp of (PAT[pi] || ['kondi', 'knie|huefte', 'core'])) { const r = pickEx(pp, k); if (r) slots.push(genSlot(r.e, r.f, k)); }
+      for (const pp of (PAT[pi] || ['kondi', 'knie|huefte', 'core'])) { const r = pickEx(pp, k); if (r) slots.push(Object.assign(genSlot(r.e, r.f, k), { pp, k })); }
       if (!slots.length) return;
       const b = { id: 'g' + bi, title: '', kind: k === 's' ? 'superset' : k === 'e' ? 'emom' : 'amrap', rounds: k === 's' ? x : 0, rest: k === 's' ? rest : 0, minutes: k === 's' ? 0 : x, slots };
       b.title = autoTitle(b, blocks.length); blocks.push(b);
@@ -612,11 +639,13 @@
       <label class="row mut" style="gap:8px;margin-top:10px;font-size:13.5px"><input type="checkbox" data-kin="genOver" ${GEN.over ? 'checked' : ''}> Drücken über Kopf erlauben (Schulterdrücken, Thruster, Snatch, Get-up)</label></div>`;
     h += `<div class="panel"><h3 style="margin:0">${esc(p.name)}</h3><div class="mut" style="font-size:13px">${esc(p.sub)}</div>`;
     if (!p.blocks.length) h += '<div class="mut" style="margin-top:8px">Mit dieser Auswahl finde ich keine passenden Übungen.</div>';
-    p.blocks.forEach(b => {
+    p.blocks.forEach((b, bi) => {
       h += `<div class="kr-round"><b>${esc(b.title)}</b><span class="mut" style="font-size:13px"> · ${b.kind === 'superset' ? `${b.rounds} Runden, ${b.rest} Sek. Pause` : b.kind === 'emom' ? (b.slots.length > 1 ? 'jede Minute im Wechsel' : 'jede Minute') : 'so viele Runden wie möglich'}</span>`
-        + b.slots.map(s => { const e = EX[s.ex], info = b.kind === 'superset' ? s.target : s.per + (e.type === 'hold' ? ' Sek.' : ' Wdh') + (e.side ? ' pro Seite' : '') + (s.note ? ' · ' + s.note : '');
-          return `<div class="kr-slot"><div class="kr-sh">${thumb(e)}<div style="flex:1;min-width:0"><div class="kr-nm" data-kr="libinfo" data-id="${e.id}">${esc(e.name)}</div><div class="mut" style="font-size:13px">${esc(info)}</div></div></div></div>`; }).join('') + '</div>';
+        + b.slots.map((s, si) => { const e = EX[s.ex];
+          return `<div class="kr-slot"><div class="kr-sh">${thumb(e)}<div style="flex:1;min-width:0"><div class="kr-nm" data-kr="libinfo" data-id="${e.id}">${esc(e.name)}</div><div class="mut" style="font-size:13px">${esc(genSlotInfo(s, b.kind))}</div></div><button class="btn sm" data-kr="genSwap" data-b="${bi}" data-s="${si}">Ersetzen</button></div></div>`; }).join('') + '</div>';
     });
+    const ng = (S.kNoGen || []).filter(id => EX[id]);
+    if (ng.length) h += `<div class="kr-gh">Nicht mehr vorschlagen</div><div class="row" style="gap:6px;flex-wrap:wrap">${ng.map(id => `<button class="chip" data-kr="genUnban" data-id="${id}" title="wieder zulassen">${esc(EX[id].name)} ✕</button>`).join('')}</div>`;
     h += `<div class="row" style="gap:8px;flex-wrap:wrap;margin-top:10px"><button class="btn pri" data-kr="genStart" ${p.blocks.length ? '' : 'disabled'}>Starten</button><button class="btn" data-kr="genRoll">Andere Übungen</button><button class="btn" data-kr="genSave" ${p.blocks.length ? '' : 'disabled'}>Als eigenes Training speichern</button></div></div>`;
     return h;
   }
@@ -785,7 +814,7 @@
   // Übungsauswahl für: Zusatzübung (extra), Tausch im Training (swap), Planeditor hinzufügen (edadd) / ändern (edswap)
   let PICK = null, PICKALL = false, PICKQ = '';
   const opt = e => `<div class="kr-opt" data-kr="pick" data-id="${e.id}"><div><b>${esc(e.name)}</b>${e.own ? ' <span class="kr-pill">eigene</span>' : ''}<div class="mut" style="font-size:13px">${esc(e.equip)} · ${GRP[e.g] || ''}${e.side ? ' · pro Seite' : ''}${animOf(e) ? ' · ▶' : ''}</div></div></div>`;
-  function pickCur() { if (!PICK) return null; if (PICK.mode === 'swap') return EX[D.blocks[PICK.b].slots[PICK.s].ex]; if (PICK.mode === 'edswap') return EX[ED.p.blocks[PICK.b].slots[PICK.s].ex]; return null; }
+  function pickCur() { if (!PICK) return null; if (PICK.mode === 'swap') return EX[D.blocks[PICK.b].slots[PICK.s].ex]; if (PICK.mode === 'genswap') return EX[GEN.plan.blocks[PICK.b].slots[PICK.s].ex]; if (PICK.mode === 'edswap') return EX[ED.p.blocks[PICK.b].slots[PICK.s].ex]; return null; }
   function pickListHtml() {
     const cur = pickCur(), q = PICKQ.trim().toLowerCase();
     let L = exAll().filter(e => (PICKALL || canDo(e)) && (!cur || e.id !== cur.id));
@@ -808,6 +837,7 @@
   function doPick(id) {
     const P = PICK; PICK = null; if (!P) return;
     if (P.mode === 'extra') { if (!D) return; addExtra(D, id); saveDraft(); closeGen(); render(); setTimeout(() => window.scrollTo(0, document.body.scrollHeight), 50); return; }
+    if (P.mode === 'genswap') { if (GEN.plan) genReplace(P.b, P.s, id); return; }
     if (P.mode === 'swap') {
       if (!D) return; const blk = D.blocks[P.b], ps = document.getElementById('krPersist');
       blk.slots[P.s] = normSlot(Object.assign({}, blk.slots[P.s], { ex: id }), blk.kind); delete blk.slots[P.s].target;
@@ -931,6 +961,11 @@
       case 'genItem': { const s = genSel(); if (s.has(t.dataset.id)) s.delete(t.dataset.id); else s.add(t.dataset.id); GEN.plan = null; render(); break; }
       case 'genDur': GEN.dur = +t.dataset.m; GEN.plan = null; render(); break;
       case 'genFoc': GEN.foc = t.dataset.f; GEN.plan = null; render(); break;
+      case 'genSwap': genSwapSheet(+t.dataset.b, +t.dataset.s); break;
+      case 'genPick': genReplace(+t.dataset.b, +t.dataset.s, t.dataset.id); break;
+      case 'genDrop': genReplace(+t.dataset.b, +t.dataset.s, null); break;
+      case 'genAll': { const ng = document.getElementById('krNoGen'); if (ng && ng.checked) { S.kNoGen = [...new Set((S.kNoGen || []).concat(GEN.plan.blocks[+t.dataset.b].slots[+t.dataset.s].ex))]; commit(); } pickSheet('genswap', +t.dataset.b, +t.dataset.s); break; }
+      case 'genUnban': S.kNoGen = (S.kNoGen || []).filter(id => id !== t.dataset.id); commit(); render(); break;
       case 'genLvl': GEN.lvl = t.dataset.l; GEN.plan = null; render(); break;
       case 'genRoll': GEN.seed++; GEN.plan = null; render(); break;
       case 'genStart': if (!GEN.plan || !GEN.plan.blocks.length) break; D = newDraft('gen', GEN.plan); saveDraft(); wake(true); kbeep(0); VIEW = 'train'; render(); window.scrollTo(0, 0); break;
