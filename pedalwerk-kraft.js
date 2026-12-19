@@ -186,6 +186,129 @@
     return (e.equip || '').split('+').every(part => part.split('/').some(alt => { const g = GEAR.find(x => x[2].test(alt.trim())); return !g || G.includes(g[0]); }));
   }
 
+  /* ================= Gewichte-Inventar und Workout nach Bedingungen ================= */
+  // Standard: die vorhandenen Gewichte (Langhanteln 35/32 kg fest, verstellbare Kurzhanteln 2–18 kg ×2, KH 7,5 kg ×2, KH 15 kg, KB 8 kg ×2, KB 12 kg)
+  const INV0 = [{ id: 'lh35', k: 'LH', kg: 35, n: 1 }, { id: 'lh32', k: 'LH', kg: 32, n: 1 }, { id: 'khv', k: 'KHV', min: 2, max: 18, step: 2, n: 2 },
+    { id: 'kh75', k: 'KH', kg: 7.5, n: 2 }, { id: 'kh15', k: 'KH', kg: 15, n: 1 }, { id: 'kb8', k: 'KB', kg: 8, n: 2 }, { id: 'kb12', k: 'KB', kg: 12, n: 1 }];
+  const INV = () => S.kInv || INV0;
+  const kgS = v => (+v).toLocaleString('de-DE', { maximumFractionDigits: 2 });
+  function invLabel(i) {
+    const n = (i.n || 1) > 1 ? ` (${i.n}×)` : '';
+    if (i.k === 'KHV') return `Kurzhanteln ${kgS(i.min)}–${kgS(i.max)} kg verstellbar${n}`;
+    return `${i.k === 'KH' ? ((i.n || 1) > 1 ? 'Kurzhanteln' : 'Kurzhantel') : i.k === 'KB' ? ((i.n || 1) > 1 ? 'Kettlebells' : 'Kettlebell') : 'Langhantel'} ${kgS(i.kg)} kg${n}`;
+  }
+  const PRESETS = [['Nur 7,5-kg-Kurzhanteln', ['kh75']], ['Nur 8-kg-Kettlebells', ['kb8']], ['7,5-kg-Hanteln + 8-kg-Kettlebells', ['kh75', 'kb8']],
+    ['Kettlebells 8 + 12 kg', ['kb8', 'kb12']], ['Verstellbare Kurzhanteln', ['khv']], ['Kurzhantel 15 kg + Kettlebell 12 kg', ['kh15', 'kb12']],
+    ['Langhantel + Kettlebell 12 kg', ['lh35', 'lh32', 'kb12']], ['Ohne Gewichte', []], ['Alles verfügbar', null]];
+  function presetList() {
+    return PRESETS.map(([l, ids]) => { const v = ids == null ? INV().map(i => i.id) : ids.filter(id => INV().some(i => i.id === id)); return ids && ids.length && !v.length ? null : [l, v]; }).filter(Boolean);
+  }
+  // sinnvoller Gewichtsbereich je Hand (kg); darunter: mehr Wdh + langsam, darüber: wenige Wdh
+  const DEM = { lateral_raise: [2, 8], front_raise: [2, 8], reverse_fly: [2, 8], kickback: [3, 9], fly_db: [4, 12], yt_raise: [1, 5], curl_db: [6, 15], hammer_curl: [6, 16], zottman: [5, 12], conc_curl: [5, 14],
+    tri_ext: [5, 14], oh_tri: [8, 20], ohp_db: [6, 18], arnold: [6, 16], bench_db: [12, 30], incline_db: [10, 26], floor_press: [10, 28], squeeze_press: [8, 20], close_bench: [8, 20], row_1arm: [12, 32],
+    row_db: [10, 24], kb_row: [12, 28], renegade: [6, 15], pullover: [8, 22], row_chest: [8, 22], goblet_squat: [12, 32], sumo_goblet: [12, 32], front_squat_kb: [12, 28], squat_db: [10, 24],
+    bulgarian_split: [6, 20], lunge_back: [6, 20], lunge_front: [6, 20], lunge_walk: [6, 20], curtsy: [5, 16], split_squat: [6, 20], step_up: [6, 18], lateral_lunge: [6, 16], rdl_db: [12, 30],
+    rdl_single: [8, 22], kb_deadlift: [16, 40], sumo_dl: [16, 40], kb_swing: [12, 24], kb_swing_1: [8, 16], kb_clean: [8, 16], kb_snatch: [8, 16], getup: [6, 16], thruster: [6, 16], russian_twist: [4, 12],
+    woodchop: [4, 12], suitcase: [12, 32], farmer: [12, 32], calf_raise: [8, 24], calf_both: [10, 30], calf_seated: [10, 30], glute_bridge: [10, 30], shrug: [10, 30], kb_halo: [6, 12],
+    rdl: [30, 80], deadlift: [40, 120], hip_thrust: [30, 100], row_bb: [25, 60], good_morning: [20, 40], curl_bb: [15, 25], ohp_bb: [20, 45], skull_bb: [15, 30] };
+  const PDEM = { knie: [10, 24], huefte: [12, 32], push: [8, 22], pull: [8, 22], schulter: [4, 12], arme: [5, 14], core: [4, 16], kondi: [8, 20], waden: [8, 30] };
+  const ONE = new Set(['goblet_squat', 'sumo_goblet', 'front_squat_kb', 'kb_swing', 'kb_deadlift', 'sumo_dl', 'pullover', 'oh_tri', 'russian_twist', 'woodchop', 'glute_bridge', 'kb_halo']);
+  const OVER = new Set(['ohp_db', 'arnold', 'ohp_bb', 'thruster', 'kb_snatch', 'getup', 'oh_tri', 'kb_halo']);   // über Kopf: nur auf Wunsch
+  const NOGEN = new Set(['bench_bb', 'squat_bb']);   // ohne Ständer nicht vorschlagen
+  function altKind(a) {
+    if (/^KH|Kurzhantel/i.test(a)) return 'D'; if (/Kettlebell/i.test(a)) return 'K'; if (/Langhantel|SZ/i.test(a)) return 'L';
+    const g = GEAR.find(x => x[2].test(a)); return !g || g[0] === 'BANK' ? 'free' : 'g:' + g[0];
+  }
+  function wCands(kinds, c, sel) {
+    const out = [];
+    for (const i of INV()) {
+      if (!sel.has(i.id) || (i.n || 1) < c) continue;
+      const k = i.k === 'KB' ? 'K' : i.k === 'LH' ? 'L' : 'D'; if (!kinds.includes(k)) continue;
+      if (i.k === 'KHV') { const st = i.step || 2; for (let w = i.min; w <= i.max + 1e-9; w += st) out.push(Math.round(w * 100) / 100); } else out.push(i.kg);
+    }
+    return [...new Set(out)].sort((a, b) => a - b);
+  }
+  // Passt die Übung zu den heute verfügbaren Gewichten? → {mode: ok|light|heavy|bw, w, c} oder null
+  function genFit(e, sel) {
+    if (e.gone || e.g === 'MO' || NOGEN.has(e.id) || (!GEN.over && OVER.has(e.id))) return null;
+    let kinds = null, optional = false;
+    for (const part of (e.equip || '').split('+')) {
+      const ks = part.split('/').map(a => altKind(a.trim())), wk = ks.filter(k => k === 'D' || k === 'K' || k === 'L');
+      if (wk.length) { kinds = (kinds || []).concat(wk); if (ks.includes('free')) optional = true; continue; }
+      if (!ks.some(k => k === 'free' || (k.startsWith('g:') && myGear().includes(k.slice(2))))) return null;
+    }
+    if (!kinds) return { mode: 'bw' };
+    const needW = e.type === 'wr' || (e.type === 'hold' && e.loaded);
+    const c = /1$/.test(toolOf(e)) || ONE.has(e.id) || kinds.every(k => k === 'L') ? 1 : 2;
+    const cs = wCands(kinds, c, sel);
+    if (!cs.length) return optional ? { mode: 'bw' } : null;
+    if (!needW) return { mode: 'bw' };
+    const [lo, hi] = DEM[e.id] || PDEM[e.pat] || [6, 20];
+    const inb = cs.filter(w => w >= lo && w <= hi);
+    if (inb.length) {
+      const s = lastRows(e.id) ? num(suggest({ ex: e.id }).w) : null;
+      const w = s != null ? inb.reduce((a, b) => Math.abs(b - s) < Math.abs(a - s) ? b : a) : inb.length > 2 ? inb[Math.round((inb.length - 1) / 2)] : inb[inb.length - 1];
+      return { mode: 'ok', w, c };
+    }
+    const light = cs.filter(w => w < lo && w >= lo * .5), heavy = cs.filter(w => w > hi && w <= hi * 1.3);
+    if (light.length) return { mode: 'light', w: light[light.length - 1], c };
+    if (heavy.length) return { mode: 'heavy', w: heavy[0], c };
+    return optional ? { mode: 'bw' } : null;
+  }
+  const FOC = { gk: ['Ganzkörper', [['knie', 'pull'], ['huefte', 'push'], ['schulter|arme', 'core'], ['kondi|huefte', 'core']]],
+    uk: ['Unterkörper', [['knie', 'huefte'], ['knie', 'huefte'], ['waden', 'core'], ['kondi|huefte', 'knie']]],
+    ok: ['Oberkörper', [['push', 'pull'], ['push', 'pull'], ['schulter', 'arme'], ['kondi', 'core']]],
+    ko: ['Kondition', [['kondi|huefte', 'push'], ['knie', 'pull', 'core'], ['huefte', 'push'], ['kondi', 'core']]] };
+  // [Art s=Sätze e=EMOM a=AMRAP, Musterliste, Runden bzw. Minuten, Pause]
+  const LAY = { 20: [['s', 0, 3, 45], ['s', 1, 3, 45], ['e', 3, 6]], 30: [['s', 0, 4, 60], ['s', 1, 4, 60], ['s', 2, 3, 45], ['e', 3, 6]],
+    45: [['s', 0, 4, 75], ['s', 1, 4, 75], ['s', 2, 3, 60], ['e', 3, 10], ['s', 4, 2, 30]] };
+  const LAYKO = { 20: [['e', 0, 10], ['a', 1, 8]], 30: [['e', 0, 10], ['a', 1, 10], ['s', 2, 3, 45]], 45: [['e', 0, 12], ['a', 1, 12], ['s', 2, 4, 60], ['s', 3, 2, 30]] };
+  let GEN = { sel: null, dur: 30, foc: 'gk', over: false, seed: Date.now() % 100000, plan: null };
+  const genSel = () => GEN.sel || (GEN.sel = new Set(INV().map(i => i.id)));
+  function rng(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+  function genSlot(e, f, k) {
+    const s = { ex: e.id }, hold = e.type === 'hold';
+    if (f.w != null) { s.w = f.w; s.fixW = true; }
+    if (k === 's') {
+      if (hold) s.secs = e.pat === 'core' ? 30 : 40;
+      else if (f.mode === 'light') { s.lo = 15; s.hi = 20; }
+      else if (f.mode === 'heavy') { s.lo = 5; s.hi = 8; }
+      else if (f.mode === 'bw') { s.lo = 10; s.hi = 15; }
+      else { s.lo = e.pat === 'core' || e.pat === 'kondi' ? 10 : 8; s.hi = 12; }
+      s.target = tgt(s);
+    } else s.per = hold ? 30 : f.mode === 'light' ? 12 : f.mode === 'heavy' ? 6 : e.id === 'burpee' ? 6 : 10;
+    if (f.w != null) s.note = `${kgS(f.w)} kg${f.c === 2 ? ' je Hand' : ''}` + (f.mode === 'light' ? ' · 3 Sek. absenken' : f.mode === 'heavy' ? ' · schwer: sauber bleiben' : '');
+    if (s.target && s.note) s.target += ' · ' + s.note;
+    return s;
+  }
+  function generate() {
+    const sel = genSel(), R = rng(GEN.seed), used = new Set(), [fname, PAT] = FOC[GEN.foc], lay = (GEN.foc === 'ko' ? LAYKO : LAY)[GEN.dur], all = exAll(), hasW = sel.size > 0;
+    const pickEx = (pats, k) => {
+      let best = null, bs = -1;
+      for (const e of all) {
+        if (used.has(e.id) || !pats.split('|').includes(e.pat)) continue;
+        const f = genFit(e, sel); if (!f) continue;
+        let sc = f.mode === 'bw' ? (hasW && e.pat !== 'core' && e.pat !== 'kondi' ? 1.6 : 2.8) : f.mode === 'ok' ? 3 : f.mode === 'light' ? 2.3 : 1.9;
+        if (k !== 's' && e.type === 'hold' && !e.loaded) sc -= .6;   // im EMOM/AMRAP lieber Wiederholungen
+        sc += R() * 1.2;
+        if (sc > bs) { bs = sc; best = { e, f }; }
+      }
+      if (best) used.add(best.e.id); return best;
+    };
+    const blocks = [];
+    lay.forEach(([k, pi, x, rest], bi) => {
+      const slots = [];
+      for (const pp of (PAT[pi] || ['core', 'core'])) { const r = pickEx(pp, k); if (r) slots.push(genSlot(r.e, r.f, k)); }
+      if (!slots.length) return;
+      const b = { id: 'g' + bi, title: '', kind: k === 's' ? 'superset' : k === 'e' ? 'emom' : 'amrap', rounds: k === 's' ? x : 0, rest: k === 's' ? rest : 0, minutes: k === 's' ? 0 : x, slots };
+      b.title = autoTitle(b, blocks.length); blocks.push(b);
+    });
+    const names = INV().filter(i => sel.has(i.id)).map(invLabel);
+    return { id: 'gen', name: `${fname} · ${GEN.dur} Min`, sub: names.length ? names.join(' · ') : 'ohne Gewichte',
+      warm: '5 Min.: 2 Runden 10 Kniebeugen, 10 Hüftbeugen ohne Gewicht, 10 Liegestütz, 30 Sek. Hampelmann', blocks };
+  }
+  function applyPreset(i) { const p = presetList()[i]; if (p) GEN.sel = new Set(p[1]); GEN.plan = null; }
+
   /* ================= Pläne ================= */
   const WARM = '2 Runden: 10 Goblet Squats (leicht), 10 Hüftbeugen ohne Gewicht, 10 Liegestütz, 10 Swings mit 8 kg';
   const PLANS = {
@@ -265,13 +388,14 @@
     return { w: sg.w === '' ? '' : String(sg.w).replace('.', ','), r: (sg.lastReps[r] != null ? String(sg.lastReps[r]) : (slot.lo != null ? String(slot.lo) : '')), s: (ex.type === 'hold' ? String(sg.lastSecs[r] != null ? sg.lastSecs[r] : (slot.secs || 30)) : '') };
   }
   const makeSlots = (pk, b) => b.slots.map((s, i) => { const o = Object.assign({}, s, { ex: SW()[pk + ':' + b.id + ':' + i] || s.ex }); if (o.ex !== s.ex) delete o.target; return o; });
-  function newDraft(pk) {
-    const p = planOf(pk), d = { id: uid(), plan: pk, pname: p.name, start: Date.now(), date: today(), blocks: [] };
+  function newDraft(pk, pObj) {
+    const p = pObj || planOf(pk), d = { id: uid(), plan: pk, pname: p.name, warm: p.warm || '', start: Date.now(), date: today(), blocks: [] };
     p.blocks.forEach((b, i) => {
       const slots = makeSlots(pk, b).map(s => { normSlot(s, b.kind); if (b.kind === 'superset' && !s.target) s.target = tgt(s); return s; });
       const blk = { id: b.id, title: b.title || autoTitle(b, i), kind: b.kind, rest: b.rest || 0, minutes: b.minutes || 0, slots, timer: null };
-      if (b.kind === 'superset') { const sgs = slots.map(suggest); blk.rounds = Array.from({ length: b.rounds || 3 }, (_, r) => ({ done: false, vals: slots.map((s, i) => prefill(s, r, sgs[i])) })); }
-      else { blk.minutes = blk.minutes || 10; blk.result = { n: 0, w: {} }; slots.forEach(s => { const sg = suggest(s); blk.result.w[s.ex] = sg.w === '' ? '' : String(sg.w).replace('.', ','); }); }
+      const sugg = s => { const g = suggest(s); if (s.fixW && s.w != null && s.w !== '') { g.w = s.w; g.up = false; } return g; };   // vorgegebenes Gewicht (Workout nach Bedingungen)
+      if (b.kind === 'superset') { const sgs = slots.map(sugg); blk.rounds = Array.from({ length: b.rounds || 3 }, (_, r) => ({ done: false, vals: slots.map((s, i) => prefill(s, r, sgs[i])) })); }
+      else { blk.minutes = blk.minutes || 10; blk.result = { n: 0, w: {} }; slots.forEach(s => { const sg = sugg(s); blk.result.w[s.ex] = sg.w === '' ? '' : String(sg.w).replace('.', ','); }); }
       d.blocks.push(blk);
     });
     return d;
@@ -380,9 +504,9 @@
     const v = document.getElementById('v-kraft'); if (v && !v.classList.contains('on')) return;
     const y = window.scrollY;
     const tabs = [['train', D ? '● Training läuft' : 'Training'], ['hist', 'Verlauf'], ['stat', 'Auswertung'], ['more', 'Übungen & Daten']];
-    const cur = VIEW === 'edit' ? 'train' : VIEW;
+    const cur = VIEW === 'edit' || VIEW === 'gen' ? 'train' : VIEW;
     el.innerHTML = `<div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:12px">${tabs.map(([k, l]) => `<button class="chip${cur === k ? ' on' : ''}" data-kr="nav" data-v="${k}">${l}</button>`).join('')}</div>`
-      + (VIEW === 'edit' && ED ? editView() : VIEW === 'train' || VIEW === 'edit' ? (D ? sessionView() : homeView()) : VIEW === 'hist' ? histView() : VIEW === 'stat' ? statView() : moreView());
+      + (VIEW === 'gen' ? genView() : VIEW === 'edit' && ED ? editView() : VIEW === 'train' || VIEW === 'edit' ? (D ? sessionView() : homeView()) : VIEW === 'hist' ? histView() : VIEW === 'stat' ? statView() : moreView());
     window.scrollTo(0, y); restTick(); anims(el);
   }
 
@@ -397,6 +521,9 @@
         <div class="mut" style="font-size:13px;margin:8px 0">${esc(exNames(k, p))}</div>
         <button class="btn pri kr-wide" data-kr="start" data-p="${k}">${p.name} starten</button><button class="btn sm ghost" style="margin-top:6px" data-kr="copyPlan" data-p="${k}">Als Vorlage für eigenes Training</button></div>`;
     }
+    h += `<div class="panel" style="margin:0;border-color:var(--acc2)"><h3 style="margin:0">Workout nach Bedingungen</h3><div class="mut" style="font-size:13.5px;margin:4px 0 8px">Nur bestimmte Gewichte zur Hand? Auswählen, was da ist – das Workout passt sich mit Übungen, Gewichten und Wiederholungen an.</div>
+      <div class="row" style="gap:6px;flex-wrap:wrap">${presetList().slice(0, 4).map(([l], i) => `<button class="btn sm" data-kr="genOpen" data-i="${i}">${esc(l)}</button>`).join('')}</div>
+      <button class="btn pri kr-wide" data-kr="genOpen">Workout zusammenstellen</button></div>`;
     for (const p of MYPL()) {
       const n = p.blocks.reduce((a, b) => a + b.slots.length, 0);
       h += `<div class="panel" style="margin:0"><div class="row" style="justify-content:space-between;gap:8px"><div><h3 style="margin:0">${esc(p.name)}</h3><div class="mut" style="font-size:13.5px">${esc(p.sub || `${p.blocks.length} Block${p.blocks.length === 1 ? '' : 'e'} · ${n} Übungen`)}</div></div><span class="kr-pill">eigenes</span></div>
@@ -418,7 +545,8 @@
   function sessionView() {
     const d = D, p = planOf(d.plan);
     let h = `<div class="row" style="justify-content:space-between;gap:8px;margin-bottom:6px"><div><h3 style="margin:0;font-size:20px">${esc(d.plan === 'Frei' ? 'Freies Training' : (p ? p.name : d.pname || 'Training'))}</h3><div class="mut">Dauer <span id="krEl">0:00</span></div></div><button class="btn pri" data-kr="finish">Beenden</button></div>`;
-    if (p && p.warm) h += `<details class="panel"><summary><b>Aufwärmen (5 Min.)</b></summary><div class="mut" style="margin-top:6px">${esc(p.warm)}</div></details>`;
+    const warm = p ? p.warm : d.warm;
+    if (warm) h += `<details class="panel"><summary><b>Aufwärmen (5 Min.)</b></summary><div class="mut" style="margin-top:6px">${esc(warm)}</div></details>`;
     h += '<div class="kr-grid">';
     d.blocks.forEach((blk, bi) => {
       if (blk.kind !== 'superset') { h += timerBlock(blk, bi); return; }
@@ -428,7 +556,7 @@
         blk.slots.forEach((sl, si) => {
           const ex = EX[sl.ex], sg = suggest(sl);
           h += `<div class="kr-slot"><div class="kr-sh">${ri === 0 ? thumb(ex) : ''}<div style="flex:1;min-width:0"><div class="kr-nm" data-kr="swap" data-b="${bi}" data-s="${si}">${esc(ex.name)}<u>tauschen</u></div>
-            <div class="mut" style="font-size:13px">${esc(sl.target || '')}${ri === 0 && sg.lastTxt ? (sl.target ? ' · ' : '') + esc(sg.lastTxt) : ''} ${ri === 0 && sg.up ? '<span class="kr-pill up">↑ Gewicht steigern</span>' : ''}</div>
+            <div class="mut" style="font-size:13px">${esc(sl.target || '')}${ri === 0 && sg.lastTxt ? (sl.target ? ' · ' : '') + esc(sg.lastTxt) : ''} ${ri === 0 && sg.up && !sl.fixW ? '<span class="kr-pill up">↑ Gewicht steigern</span>' : ''}</div>
             ${ri === 0 && ex.cue ? `<div class="mut" style="font-size:12.5px">${esc(ex.cue)}</div>` : ''}</div></div>${slotInputs(bi, ri, si, sl, rd.vals[si])}</div>`;
         });
         h += `<button class="btn${rd.done ? '' : ' pri'} kr-wide" data-kr="round" data-b="${bi}" data-r="${ri}">${rd.done ? 'Zurücknehmen' : '✓ ' + (blk.extra || blk.slots.length === 1 ? 'Satz' : 'Runde') + ' fertig'}</button></div>`;
@@ -454,6 +582,27 @@
       if (t && t.done) h += `<button class="btn kr-wide" data-kr="treset" data-b="${bi}">Timer zurücksetzen</button>`;
     }
     return h + '</div>';
+  }
+
+  /* ---------- Workout nach Bedingungen ---------- */
+  function genView() {
+    const p = GEN.plan || (GEN.plan = generate()), sel = genSel(), pre = presetList();
+    const same = v => v.length === sel.size && v.every(id => sel.has(id));
+    let h = `<div class="panel"><div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap"><h3 style="margin:0">Workout nach Bedingungen</h3><button class="btn sm" data-kr="genBack">Zurück</button></div>
+      <div class="mut" style="font-size:13.5px;margin:4px 0 4px">Wähle, was heute verfügbar ist. Pedalwerk stellt ein Workout aus passenden Übungen zusammen und setzt die Gewichte ein. Sind die Gewichte leicht, gibt es mehr Wiederholungen, langsames Absenken und eher einbeinige Übungen.</div>
+      <div class="kr-gh">Schnellauswahl</div><div class="row" style="gap:6px;flex-wrap:wrap">${pre.map(([l, v], i) => `<button class="chip${same(v) ? ' on' : ''}" data-kr="genPre" data-i="${i}">${esc(l)}</button>`).join('')}</div>
+      <div class="kr-gh">Heute verfügbar</div><div class="row" style="gap:6px;flex-wrap:wrap">${INV().map(i => `<button class="chip${sel.has(i.id) ? ' on' : ''}" data-kr="genItem" data-id="${i.id}">${esc(invLabel(i))}</button>`).join('')}</div>
+      <div class="kr-gh">Dauer und Schwerpunkt</div><div class="row" style="gap:6px;flex-wrap:wrap">${[20, 30, 45].map(m => `<button class="chip${GEN.dur === m ? ' on' : ''}" data-kr="genDur" data-m="${m}">${m} Min</button>`).join('')}<span style="width:8px"></span>${Object.entries(FOC).map(([k, v]) => `<button class="chip${GEN.foc === k ? ' on' : ''}" data-kr="genFoc" data-f="${k}">${v[0]}</button>`).join('')}</div>
+      <label class="row mut" style="gap:8px;margin-top:10px;font-size:13.5px"><input type="checkbox" data-kin="genOver" ${GEN.over ? 'checked' : ''}> Drücken über Kopf erlauben (Schulterdrücken, Thruster, Snatch, Get-up)</label></div>`;
+    h += `<div class="panel"><h3 style="margin:0">${esc(p.name)}</h3><div class="mut" style="font-size:13px">${esc(p.sub)}</div>`;
+    if (!p.blocks.length) h += '<div class="mut" style="margin-top:8px">Mit dieser Auswahl finde ich keine passenden Übungen.</div>';
+    p.blocks.forEach(b => {
+      h += `<div class="kr-round"><b>${esc(b.title)}</b><span class="mut" style="font-size:13px"> · ${b.kind === 'superset' ? `${b.rounds} Runden, ${b.rest} Sek. Pause` : b.kind === 'emom' ? (b.slots.length > 1 ? 'jede Minute im Wechsel' : 'jede Minute') : 'so viele Runden wie möglich'}</span>`
+        + b.slots.map(s => { const e = EX[s.ex], info = b.kind === 'superset' ? s.target : s.per + (e.type === 'hold' ? ' Sek.' : ' Wdh') + (e.side ? ' pro Seite' : '') + (s.note ? ' · ' + s.note : '');
+          return `<div class="kr-slot"><div class="kr-sh">${thumb(e)}<div style="flex:1;min-width:0"><div class="kr-nm" data-kr="libinfo" data-id="${e.id}">${esc(e.name)}</div><div class="mut" style="font-size:13px">${esc(info)}</div></div></div></div>`; }).join('') + '</div>';
+    });
+    h += `<div class="row" style="gap:8px;flex-wrap:wrap;margin-top:10px"><button class="btn pri" data-kr="genStart" ${p.blocks.length ? '' : 'disabled'}>Starten</button><button class="btn" data-kr="genRoll">Andere Übungen</button><button class="btn" data-kr="genSave" ${p.blocks.length ? '' : 'disabled'}>Als eigenes Training speichern</button></div></div>`;
+    return h;
   }
 
   /* ---------- Planeditor ---------- */
@@ -594,7 +743,12 @@
   function libFiltered() { const q = LIBQ.trim().toLowerCase(); return exAll().filter(e => canDo(e) && (!q || (e.name + ' ' + e.equip + ' ' + (GRP[e.g] || '')).toLowerCase().includes(q))); }
   function moreView() {
     const hb = hbLocal(), G = myGear(), own = OWN(), nAnim = exAll().filter(e => animOf(e)).length;
-    let h = `<div class="panel"><h3 style="margin:0 0 4px">Meine Geräte</h3><div class="mut" style="font-size:13.5px;margin-bottom:8px">Angehakt = vorhanden. Bibliothek und Übungsauswahl zeigen dann nur Übungen, die du damit machen kannst. Nichts angehakt = alle Übungen.</div>
+    let h = `<div class="panel"><h3 style="margin:0 0 4px">Meine Gewichte</h3><div class="mut" style="font-size:13.5px;margin-bottom:6px">Grundlage für „Workout nach Bedingungen“.</div>
+      ${INV().map(i => `<div class="kr-opt" style="cursor:default"><span>${esc(invLabel(i))}</span><button class="btn sm" style="color:var(--bad)" data-kr="invDel" data-id="${i.id}" aria-label="entfernen">✕</button></div>`).join('')}
+      <div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end;margin-top:8px"><label class="kr-n">Art<select class="f" id="ivK" style="width:auto"><option value="KH">Kurzhantel</option><option value="KHV">Kurzhantel verstellbar</option><option value="KB">Kettlebell</option><option value="LH">Langhantel</option></select></label>
+      <label class="kr-n">kg (verstellbar: von–bis)<input class="f" id="ivW" placeholder="z. B. 10 oder 2-18" style="width:130px"></label><label class="kr-n">Anzahl<input class="f" id="ivN" inputmode="numeric" value="1" style="width:60px"></label>
+      <button class="btn sm" data-kr="invAdd">Hinzufügen</button>${S.kInv ? '<button class="btn sm ghost" data-kr="invReset">Standard wiederherstellen</button>' : ''}</div></div>
+      <div class="panel"><h3 style="margin:0 0 4px">Meine Geräte</h3><div class="mut" style="font-size:13.5px;margin-bottom:8px">Angehakt = vorhanden. Bibliothek und Übungsauswahl zeigen dann nur Übungen, die du damit machen kannst. Nichts angehakt = alle Übungen.</div>
       <div class="row" style="gap:6px;flex-wrap:wrap">${GEAR.map(([k, l]) => `<label class="chip${G.includes(k) ? ' on' : ''}" style="cursor:pointer"><input type="checkbox" data-kin="gear" value="${k}" ${G.includes(k) ? 'checked' : ''} style="margin:0 6px 0 0">${l}</label>`).join('')}</div></div>
       <div class="panel"><div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap"><h3 style="margin:0">Eigene Übungen (${own.length})</h3><button class="btn sm pri" data-kr="newEx">+ Eigene Übung</button></div>
       ${own.length ? own.map(e => `<div class="kr-opt" data-kr="libinfo" data-id="${e.id}"><div><b>${esc(e.name)}</b><div class="mut" style="font-size:13px">${esc(GRP[e.g] || '')} · ${esc(e.equip)}</div></div><span class="mut">›</span></div>`).join('') : '<div class="mut" style="font-size:13.5px;margin-top:6px">Fehlt dir eine Übung? Lege sie hier an – mit Muskelgruppe, Erfassung (Gewicht, Wiederholungen oder Zeit) und auf Wunsch einer passenden Animation.</div>'}</div>
@@ -755,6 +909,23 @@
       case 'edSave': edSave(); break;
       case 'edCancel': ED = null; VIEW = 'train'; render(); window.scrollTo(0, 0); break;
       case 'edDel': armBtn(t, 'Wirklich löschen?', () => { S.kPlans = MYPL().filter(p => p.id !== ED.p.id); Object.keys(SW()).forEach(k => { if (k.startsWith(ED.p.id + ':')) delete SW()[k]; }); commit(); ED = null; VIEW = 'train'; render(); toast('Training gelöscht'); }); break;
+      case 'genOpen': if (t.dataset.i != null) applyPreset(+t.dataset.i); GEN.plan = null; VIEW = 'gen'; render(); window.scrollTo(0, 0); break;
+      case 'genBack': VIEW = 'train'; render(); window.scrollTo(0, 0); break;
+      case 'genPre': applyPreset(+t.dataset.i); render(); break;
+      case 'genItem': { const s = genSel(); if (s.has(t.dataset.id)) s.delete(t.dataset.id); else s.add(t.dataset.id); GEN.plan = null; render(); break; }
+      case 'genDur': GEN.dur = +t.dataset.m; GEN.plan = null; render(); break;
+      case 'genFoc': GEN.foc = t.dataset.f; GEN.plan = null; render(); break;
+      case 'genRoll': GEN.seed++; GEN.plan = null; render(); break;
+      case 'genStart': if (!GEN.plan || !GEN.plan.blocks.length) break; D = newDraft('gen', GEN.plan); saveDraft(); wake(true); kbeep(0); VIEW = 'train'; render(); window.scrollTo(0, 0); break;
+      case 'genSave': { if (!GEN.plan) break; const p = JSON.parse(JSON.stringify(GEN.plan)); p.id = 'p_' + uid(); p.t = Date.now(); p.blocks.forEach(b => b.id = 'b' + uid()); MYPL().push(p); commit(); toast('Als eigenes Training gespeichert'); break; }
+      case 'invAdd': {
+        const k = $('#ivK').value, raw = ($('#ivW').value || '').replace(/\s/g, ''), n = int($('#ivN').value, 1, 10, 1), m = raw.split(/[-–]/).map(num);
+        let it;
+        if (k === 'KHV') { if (m.length !== 2 || !(m[0] > 0) || !(m[1] > m[0])) { toast('Bitte von–bis eingeben, z. B. 2-18'); break; } it = { id: 'i' + uid(), k, min: m[0], max: m[1], step: 2, n }; }
+        else { if (!(m[0] > 0)) { toast('Bitte ein Gewicht eingeben'); break; } it = { id: 'i' + uid(), k, kg: m[0], n }; }
+        S.kInv = INV().concat(it); commit(); GEN.sel = null; GEN.plan = null; render(); break; }
+      case 'invDel': S.kInv = INV().filter(i => i.id !== t.dataset.id); commit(); GEN.sel = null; GEN.plan = null; render(); break;
+      case 'invReset': delete S.kInv; commit(); GEN.sel = null; GEN.plan = null; render(); break;
       case 'finish': finishDraft(); break;
       case 'discard': armBtn(t, 'Wirklich verwerfen?', () => { D = null; saveDraft(); wake(false); REST = null; restTick(); render(); }); break;
       case 'round': { const blk = B(), rd = blk.rounds[+t.dataset.r]; rd.done = !rd.done; saveDraft(); if (rd.done) restStart(blk.rest); else { REST = null; restTick(); } render(); break; }
@@ -806,6 +977,7 @@
     if (t.dataset.ed === 'kind' && ED) { const b = ED.p.blocks[+t.dataset.b]; b.kind = t.value; b.slots.forEach(s => normSlot(s, b.kind)); render(); return; }
     if (t.dataset.ed && ED) { edSet(t); if (['rounds', 'rest', 'minutes', 'lo', 'hi', 'secs', 'per'].includes(t.dataset.ed)) t.value = (t.dataset.s != null ? ED.p.blocks[+t.dataset.b].slots[+t.dataset.s] : ED.p.blocks[+t.dataset.b])[t.dataset.ed] ?? ''; return; }
     if (t.dataset.kin === 'statex') { STAT.ex = t.value; render(); }
+    if (t.dataset.kin === 'genOver') { GEN.over = t.checked; GEN.plan = null; render(); }
     if (t.dataset.kin === 'pickall') { PICKALL = t.checked; $('#krPickList').innerHTML = pickListHtml(); }
     if (t.dataset.kin === 'gear') { const G = new Set(myGear()); if (t.checked) G.add(t.value); else G.delete(t.value); S.kGear = GEAR.map(g => g[0]).filter(k => G.has(k)); commit(); render(); }
     if (t.id === 'kxA' || t.id === 'kxE') exPreview();
