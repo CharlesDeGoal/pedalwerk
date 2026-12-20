@@ -105,6 +105,14 @@ label.lb{font-size:12px;color:var(--mut);display:block;margin-bottom:4px}
 .zbar>div{color:#fff;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;min-width:2px;text-shadow:0 1px 1px rgba(0,0,0,.25)}
 .zleg{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:var(--mut);margin-bottom:4px}
 .zleg span{display:inline-flex;align-items:center;gap:5px}.zleg i{width:9px;height:9px;border-radius:3px;display:inline-block}
+.pfrow{display:grid;grid-template-columns:minmax(150px,210px) 1fr;gap:18px;align-items:center;padding:8px 0 4px;border-top:1px solid var(--line)}
+.pfbar{position:relative;height:62px;margin:0 14px}
+.pftrack{position:absolute;left:0;right:0;top:27px;height:10px;border-radius:6px;background:linear-gradient(90deg,#e3e9ee,#b9d6f4 30%,#5d9ce8 60%,#2f7de1 80%,#0f8a4b)}
+.pftick{position:absolute;top:23px;width:2px;height:18px;background:#fff;box-shadow:0 0 0 1px rgba(16,40,58,.18);transform:translateX(-1px)}
+.pftl{position:absolute;top:44px;font-size:11px;color:var(--mut);transform:translateX(-50%);white-space:nowrap}
+.pfme{position:absolute;top:22px;width:20px;height:20px;border-radius:50%;background:var(--acc);border:3px solid #fff;box-shadow:0 1px 4px rgba(16,40,58,.35);transform:translateX(-50%)}
+.pfme span{position:absolute;top:-21px;left:50%;transform:translateX(-50%);font-size:12px;font-weight:800;color:var(--acc);white-space:nowrap}
+@media(max-width:600px){.pfrow{grid-template-columns:1fr;gap:2px}}
 .rpe{display:flex;gap:4px;flex-wrap:wrap;margin:8px 0}
 .rpe button{width:36px;height:36px;border-radius:8px;border:1px solid var(--line);background:var(--panel2);cursor:pointer;font-weight:700}
 .rpe button.on{background:var(--acc);border-color:var(--acc);color:#fff}
@@ -453,6 +461,7 @@ h2,h3,.logo{letter-spacing:-.02em}h2{font-size:24px}h3{font-size:17px;font-weigh
       <h3>Watt &amp; Puls</h3>
       <div id="wpBox"></div>
     </div>
+    <div class="panel" id="pfBox"></div>
     <div class="panel">
       <h3>FTP &amp; Gewicht</h3>
       <div class="row">
@@ -2603,6 +2612,40 @@ function renderWattPuls(){
   wpLine($('#wpEf'),Wk,[{n:'Watt pro Herzschlag',c:'#0f8a4b',v:w=>w.ef,fill:1}],{h:140,dec:2});
   if(rows.length>1)curveChart($('#wpCurve'),rows,['Letzte 30 Tage','30–60 Tage davor']);
 }
+/* ================= Vergleich mit ähnlichen Fahrern (Fitness-Seite, Allzeit-Bestwerte) ================= */
+function renderPeerFit(){
+  const box=$('#pfBox');if(!box)return;
+  const wt=S.weight,sex=S.sex||null,ai=peerAgeIdx();
+  const setup=`<div class="row" style="gap:8px;flex-wrap:wrap;margin-top:6px"><label class="lb" style="margin:0">Geburtsjahr</label><input class="f" id="pfBy" type="number" min="1930" max="2015" style="width:110px" value="${S.birthYear||''}">
+    <select class="f" id="pfSex" style="width:auto"><option value="m"${sex!=='w'?' selected':''}>Mann</option><option value="w"${sex==='w'?' selected':''}>Frau</option></select><button class="btn sm pri" id="pfSave">Übernehmen</button></div>`;
+  const wire=()=>{const sv=$('#pfSave');if(sv)sv.onclick=()=>{const y=+$('#pfBy').value,cy=new Date().getFullYear();if(!(y>=1930&&y<=cy-14))return toast('Bitte gültiges Geburtsjahr eingeben');S.birthYear=y;S.sex=$('#pfSex').value;save();renderFitness()};
+    const ed=$('#pfEdit');if(ed)ed.onclick=ev=>{ev.preventDefault();const st=$('#pfSet');st.style.display=st.style.display==='none'?'':'none'}};
+  if(!wt||ai==null||!sex){box.innerHTML=`<h3>Vergleich mit ähnlichen Fahrern</h3><p class="mut" style="margin:0">Für den Vergleich brauche ich dein Geburtsjahr und Geschlecht${wt?'':' (und dein Gewicht unten bei „FTP &amp; Gewicht“)'}.</p>${setup}`;wire();return}
+  const Z=PEER_ZWIFT[sex],ag=PEER_AGES[ai],all=getStreams();
+  const ids=S.log.filter(l=>l.src!=='Soll'&&!l.manual&&all[l.id]).map(l=>l.id);
+  const rows=PEER_DUR.map(([d,lab,what])=>{let best=0;ids.forEach(k=>{best=Math.max(best,bestOf(k,d))});const ref=Z[d][ai],bw=best/wt;return{d,lab,what,best,bw,ref,pB:best?peerPct(bw,ref):null}});
+  const ftpW=S.ftp/wt,cg=PEER_COGGAN[sex].find(c=>ftpW<c[0])[1],ftpP=peerPct(ftpW/.95,Z[1200][ai]);
+  const prof=rows.filter(r=>r.pB!=null),ins=[];
+  ins.push(`Deine FTP ${S.ftp} W = <b>${de(ftpW,2)} W/kg</b>: nach Allen/Coggan „${cg}“; unter Zwift-${sex==='w'?'Fahrerinnen':'Fahrern'} ${ag} etwa <b>${ftpP}. Perzentil</b> (${peerWord(ftpP)}).`);
+  if(prof.length>=3){const so=[...prof].sort((a,b)=>b.pB-a.pB),hi=so[0],lo=so[so.length-1];
+    if(hi.pB-lo.pB>=15)ins.push(`Relative Stärke: <b>${hi.lab}</b> (${hi.what}, ~${hi.pB}. Perzentil). Größtes Potenzial: <b>${lo.lab}</b> (${lo.what}, ~${lo.pB}. Perzentil).`);
+    else ins.push(`Dein Profil ist ausgeglichen – alle Dauern liegen ähnlich (${lo.pB}.–${hi.pB}. Perzentil).`)}
+  else if(!ids.length)ins.push('Noch keine Fahrt mit Trainer gespeichert – sobald du eine fährst, erscheinen hier deine Bestwerte.');
+  const bar=r=>{const pm=peerPct(r.ref[1],r.ref);
+    return`<div class="pfrow"><div><b>${r.lab}</b> <span class="mut" style="font-size:12.5px">${r.what}</span>
+      <div style="font-size:13px;margin-top:2px">${r.best?`<b>${de(r.bw,2)} W/kg</b> <span class="mut">· ${Math.round(r.best)} W</span>`:'<span class="mut">noch kein Wert</span>'}</div>
+      ${r.pB!=null?`<div style="font-size:12px;color:var(--acc);font-weight:700">${peerWord(r.pB)}</div>`:''}</div>
+     <div class="pfbar"><div class="pftrack"></div>
+      ${[[10,r.ref[0],'10 %'],[pm,r.ref[1],'Ø'],[90,r.ref[2],'90 %']].map(([x,v,l])=>`<div class="pftick" style="left:${x}%"></div><div class="pftl" style="left:${x}%">${l} · ${de(v,2)}</div>`).join('')}
+      ${r.pB!=null?`<div class="pfme" style="left:${r.pB}%" title="${r.pB}. Perzentil"><span>Du · ${r.pB}.</span></div>`:''}</div></div>`};
+  box.innerHTML=`<h3>Vergleich mit ähnlichen Fahrern</h3><div class="mut" style="font-size:12.5px;margin:-2px 0 8px">${sex==='w'?'Frauen':'Männer'} ${ag} · ${de(wt,1)} kg · deine Bestwerte aus allen Fahrten · <a href="#" id="pfEdit">ändern</a></div>
+   <div id="pfSet" style="display:none">${setup}</div>
+   <ul style="margin:0 0 10px;padding-left:18px;line-height:1.6;font-size:14.5px">${ins.map(i=>`<li>${i}</li>`).join('')}</ul>
+   ${rows.map(bar).join('')}
+   <div class="mut" style="font-size:12px;margin-top:6px">Balken = Fahrer${sex==='w'?'innen':''} deiner Gruppe von schwach (links) bis stark (rechts), Werte in W/kg. Der orange Punkt bist du (Perzentil: Anteil der Gruppe, den du übertriffst).</div>
+   <div class="mut" style="font-size:11.5px;margin-top:8px;line-height:1.45">Quellen: Zwift-Nutzerdaten der letzten 12 Monate (GCN × Zwift, via Zwift Insider) – nicht jede Fahrt war ein Maximaltest, echte Bestwerte der Gruppe liegen eher etwas höher. FTP-Stufen nach Allen &amp; Coggan (2010). Perzentile sind eine Schätzung aus den 10-/90-%-Werten; FTP-Vergleich über FTP ÷ 0,95 ≈ 20-min-Leistung.</div>`;
+  wire();
+}
 function renderFitness(){
   const P90=pmc(90),cur=P90[P90.length-1],wk=weekKey(Date.now());
   const LL=loadLog(),thisW=LL.filter(l=>weekKey(l.date)===wk),fl=formLabel(cur.ctl-cur.atl),nW=thisW.filter(l=>l.walk).length;
@@ -2619,6 +2662,7 @@ function renderFitness(){
   const weeks=[];for(let k=11;k>=0;k--){const ws=weekKey(Date.now()-k*7*DAY),L=LL.filter(l=>weekKey(l.date)===ws);weeks.push({k:ws,v:L.reduce((a,l)=>a+(l.tss||0),0),n:L.length,dur:L.reduce((a,l)=>a+l.dur,0),lab:'KW'+isoWeek(ws)})}
   barChart($('#weekChart'),weeks);
   renderWattPuls();
+  renderPeerFit();
   $('#ftpHist').innerHTML='FTP-Verlauf: '+S.ftpHist.slice(-8).map(h=>`${new Date(h.date).toLocaleDateString('de-DE',{day:'2-digit',month:'2-digit',year:'2-digit'})}: <b style="color:var(--text)">${h.ftp} W</b>`).join(' → ');
   $('#zoneTbl').innerHTML=`<tr><th>Zone</th><th>Name</th><th>% FTP</th><th>Watt</th></tr>`+ZONES.map((z,i)=>{const lo=i?ZONES[i-1].max+.01:0,hi=z.max;return`<tr><td><span class="zdot" style="background:${z.hex}"></span>${z.n}</td><td>${z.name}</td><td>${Math.round(lo*100)}${hi>9?'+':'–'+Math.round(hi*100)} %</td><td>${Math.round(lo*S.ftp)}${hi>9?'+':'–'+Math.round(hi*S.ftp)} W</td></tr>`}).join('');
   const streams=getStreams();
