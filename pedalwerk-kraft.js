@@ -740,7 +740,7 @@
         h += '<table style="margin-top:8px">';
         for (const id in by) { const rs = by[id], ex = EX[id];
           h += `<tr><td><b>${esc(rs[0].uebung)}</b><br><span class="mut">${rs.map(r => ex.type === 'hold' ? (r.sek || '–') + ' s' + (r.gewicht_kg != null ? ' (' + fmt(r.gewicht_kg) + ' kg)' : '') : (r.gewicht_kg != null ? fmt(r.gewicht_kg) + '×' : '') + (r.wdh ?? '–')).join(' · ')}${rs[0].runden !== '' && rs[0].runden != null ? ' · ' + rs[0].runden + (rs[0].block_typ === 'emom' ? ' Min.' : ' Runden') : ''}</span></td></tr>`; }
-        h += `</table><div class="row" style="gap:8px;margin-top:8px"><button class="btn sm" data-kr="rpeEdit" data-id="${s.id}">${s.rpe != null ? 'Anstrengung ändern' : 'Anstrengung eintragen'}</button><button class="btn sm" style="color:var(--bad)" data-kr="histdel" data-id="${s.id}">Einheit löschen</button></div>`;
+        h += `</table><div class="row" style="gap:8px;margin-top:8px"><button class="btn sm" data-kr="rpeEdit" data-id="${s.id}">${s.rpe != null ? 'Anstrengung ändern' : 'Anstrengung eintragen'}</button><button class="btn sm" data-kr="kfit" data-id="${s.id}" title=".fit herunterladen">.fit</button><button class="btn sm" data-kr="kgar" data-id="${s.id}">Garmin ↗</button><button class="btn sm" style="color:var(--bad)" data-kr="histdel" data-id="${s.id}">Einheit löschen</button></div>`;
       }
       h += '</div>';
     }
@@ -937,8 +937,80 @@
     const vol = rows.reduce((a, r) => a + (+r.volumen_kg || 0), 0);
     openGen(`<h3>Einheit gespeichert</h3><div class="kr-kpis" style="margin:10px 0"><div class="stat"><div class="l">Minuten</div><div class="v">${mins}</div></div><div class="stat"><div class="l">Volumen</div><div class="v">${fmt(vol, 0)} kg</div></div><div class="stat"><div class="l">Belastung</div><div class="v">${fmt(rpe * mins, 0)} AU</div><div class="s">Anstrengung ${rpe}/10</div></div></div>
       ${prs.length ? `<div class="panel" style="border-color:var(--acc)"><b>Neue Bestleistung (gesch. 1RM)</b><div class="mut">${prs.map(esc).join(', ')}</div></div>` : ''}
-      <div class="row" style="gap:8px"><button class="btn" data-kr="exSets">Sätze als CSV (für Shiny)</button><button class="btn pri" data-kr="close">Fertig</button></div>`);
+      <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn" data-kr="kgar" data-id="${d.id}">Zu Garmin ↗ (.fit)</button><button class="btn" data-kr="exSets">Sätze als CSV (für Shiny)</button><button class="btn pri" data-kr="close">Fertig</button></div>`);
     if (window.PW_WRITE_QUIET && CU() === 'u1') PW_WRITE_QUIET('hantelbank_saetze.csv', toCSV(allRows(), COLS));   // Mac-App: CSV für Shiny still aktualisieren
+  }
+
+  /* ================= FIT-Export (Krafttraining für Garmin Connect) =================
+     Nach dem FIT-SDK von Garmin (Profil 21.223, profile.js im fit-javascript-sdk):
+     Sportart training (10), Unterart strength_training (20); je Satz eine Nachricht „set“ (225) mit
+     254 timestamp, 0 duration (s × 1000), 3 repetitions, 4 weight (kg × 16), 5 set_type (0 Pause, 1 aktiv),
+     6 start_time, 7 category (exercise_category), 8 category_subtype, 10 message_index.
+     Gespeichert sind nur Beginn und Ende der Einheit, nicht die Zeit jedes Satzes: die Sätze werden gleichmäßig
+     über die Dauer verteilt (aktive Zeit geschätzt aus Wiederholungen bzw. Haltezeit, Rest = Pausen). */
+  const FIT_CAT = [
+    [/nordic|leg_curl|ham_walkout/, 15], [/swing/, 12], [/deadlift|rdl|good_morning|sumo_dl|_dl$/, 8],
+    [/hip_thrust|bridge|frog_pump|pull_through/, 10], [/clamshell|band_walk|quad_kick|fire_hydrant/, 11],
+    [/calf|tibialis/, 1], [/lunge|split|step_up|curtsy/, 17], [/getup|burpee|thruster/, 29],
+    [/clean|snatch/, 18], [/squat|wall_sit|pistol|cossack/, 28],
+    [/pushup|push_up/, 22], [/dips|tri|skull|kickback/, 30], [/bench|press_db|floor_press|incline|chest|fly|flye/, 0],
+    [/pullup|chinup|pulldown/, 21], [/superman|back_ext|hyper/, 13], [/row/, 23],
+    [/ohp|arnold|shoulder_press|press_ohp|pike/, 24], [/lateral_raise|front_raise|rear_delt|raise_lat/, 14],
+    [/ext_rot|face_pull|pull_apart|ytw|halo/, 25], [/shrug/, 26], [/curl/, 7],
+    [/leg_raise|reverse_crunch|flutter/, 16], [/crunch|bicycle|v_up|sit_up|situp/, 6],
+    [/plank|side|copenhagen|renegade|shoulder_tap|hollow/, 19], [/woodchop|chop/, 4],
+    [/farmer|suitcase|carry/, 3], [/mountain_climber|jump|skater|jack|rope|seil/, 20],
+    [/dead_bug|bird_dog|pallof|rollout|russian|twist/, 5]];
+  const FIT_PAT = { knie: 28, huefte: 10, push: 22, pull: 23, schulter: 25, arme: 7, core: 5, waden: 1, kondi: 29, mobil: 31 };
+  function fitCat(id) {
+    const ex = EX[id] || {};
+    if (!ex.own) for (const [re, c] of FIT_CAT) if (re.test(id)) return c;
+    return FIT_PAT[ex.pat] != null ? FIT_PAT[ex.pat] : 65534;
+  }
+  function fitStart(se) { return se.start || new Date(se.date + 'T18:00:00').getTime(); }
+  function buildKraftFit(se) {
+    const out = []; const u = (v, n) => { v = Number(v); for (let k = 0; k < n; k++) out.push(Math.floor(v / 2 ** (8 * k)) & 255); };
+    const defs = {}; let localN = 0;
+    const msg = (gnum, fields, vals) => {
+      if (defs[gnum] == null) { defs[gnum] = localN++; out.push(0x40 | defs[gnum], 0, 0); u(gnum, 2); out.push(fields.length); for (const [num, t] of fields) out.push(num, FT[t][1], FT[t][0]); }
+      out.push(defs[gnum]); fields.forEach(([num, t], i) => { let v = vals[i]; if (v == null || !isFinite(v)) v = FT[t][2]; else { v = Math.round(v); v = Math.max(0, Math.min(v, t === 'u32z' ? 2 ** 32 - 1 : FT[t][2] - 1)); } u(v, FT[t][1]); }); };
+    const off = 631065600, start = fitStart(se), t0 = Math.round(start / 1000) - off;
+    const total = Math.max(60, Math.round(se.end && se.start ? (se.end - se.start) / 1000 : (se.dur || 1) * 60)), tEnd = t0 + total;
+    const tz = -new Date(start).getTimezoneOffset() * 60;
+    // aktive Zeit je Satz schätzen
+    const sets = se.rows.map(r => { const ex = EX[r.uebung_id] || {}, reps = num(r.wdh), sek = num(r.sek);
+      const act = sek != null && (ex.type === 'hold' || reps == null) ? sek : Math.max(15, Math.min(240, (reps || 8) * 3 * (r.pro_seite ? 2 : 1)));
+      return { reps: sek != null && reps == null ? null : reps, w: num(r.gewicht_kg), act, cat: fitCat(r.uebung_id) }; });
+    let actSum = sets.reduce((a, x) => a + x.act, 0);
+    if (actSum > total) { const f = total / actSum; sets.forEach(x => x.act = Math.max(1, Math.floor(x.act * f))); actSum = sets.reduce((a, x) => a + x.act, 0); }
+    const gaps = Math.max(0, sets.length - 1), rest = gaps ? Math.floor((total - actSum) / gaps) : 0;
+    msg(0, [[0, 'enum'], [1, 'u16'], [2, 'u16'], [3, 'u32z'], [4, 'u32']], [4, 255, 1, (start / 1000) % 4e9 | 0, t0]);
+    msg(21, [[253, 'u32'], [0, 'enum'], [1, 'enum']], [t0, 0, 0]);
+    msg(20, [[253, 'u32']], [t0]);
+    const SF = [[254, 'u32'], [0, 'u32'], [3, 'u16'], [4, 'u16'], [5, 'u8'], [6, 'u32'], [7, 'u16'], [8, 'u16'], [10, 'u16']];
+    let t = t0, mi = 0;
+    sets.forEach((x, i) => {
+      msg(225, SF, [t + x.act, x.act * 1000, x.reps, x.w != null ? x.w * 16 : null, 1, t, x.cat, null, mi++]); t += x.act;
+      if (i < gaps && rest > 0) { msg(225, SF, [t + rest, rest * 1000, null, null, 0, t, null, null, mi++]); t += rest; }
+    });
+    msg(20, [[253, 'u32']], [tEnd]);
+    msg(21, [[253, 'u32'], [0, 'enum'], [1, 'enum']], [tEnd, 0, 4]);
+    msg(19, [[253, 'u32'], [0, 'enum'], [1, 'enum'], [2, 'u32'], [7, 'u32'], [8, 'u32'], [25, 'enum'], [39, 'enum']], [tEnd, 9, 1, t0, total * 1000, total * 1000, 10, 20]);
+    msg(18, [[253, 'u32'], [0, 'enum'], [1, 'enum'], [2, 'u32'], [5, 'enum'], [6, 'enum'], [7, 'u32'], [8, 'u32'], [25, 'u16'], [26, 'u16']], [tEnd, 8, 1, t0, 10, 20, total * 1000, total * 1000, 0, 1]);
+    msg(34, [[253, 'u32'], [0, 'u32'], [1, 'u16'], [2, 'enum'], [3, 'enum'], [4, 'enum'], [5, 'u32']], [tEnd, total * 1000, 1, 0, 26, 1, tEnd + tz]);
+    const hdr = [14, 0x10]; const pv = 2132; hdr.push(pv & 255, pv >> 8); const ds = out.length; hdr.push(ds & 255, (ds >> 8) & 255, (ds >> 16) & 255, (ds >>> 24) & 255); hdr.push(46, 70, 73, 84);
+    const hc = fitCrc(hdr); hdr.push(hc & 255, hc >> 8); const all = hdr.concat(out); const c = fitCrc(all); all.push(c & 255, c >> 8);
+    return new Uint8Array(all);
+  }
+  function kFitName(se) { const d = new Date(fitStart(se)); return `Kurbelzeit_Kraft_${isoDate(d)}_${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}_${safeName(sesName(se))}.fit`; }
+  function kExportFit(id) { const se = SES().find(x => x.id === id); if (!se || !se.rows || !se.rows.length) { toast('Diese Einheit enthält keine Sätze'); return null; } download(kFitName(se), new Blob([buildKraftFit(se)])); return se; }
+  function kToGarmin(id) {
+    const se = kExportFit(id); if (!se) return;
+    openGen(`<h3>Zu Garmin Connect hochladen</h3><div class="howto">Die Datei <b>${esc(kFitName(se))}</b> ist ${window.PW_NATIVE ? 'im Ordner <b>Dokumente/Pedalwerk/Exporte</b> (wurde im Finder geöffnet)' : 'in deinen Downloads'}.<br><br>
+      1. Auf der Garmin-Seite oben rechts <b>Daten importieren</b> (bzw. Wolke ⬆).<br>2. Die .fit-Datei hineinziehen → <b>Importieren</b>.<br><br>
+      Die Einheit erscheint als <b>Krafttraining</b> mit allen Sätzen, Wiederholungen und Gewichten. Garmin zeigt die Übungen mit seinen eigenen, allgemeinen Namen (z. B. „Kniebeuge“). Die Uhrzeit der einzelnen Sätze ist geschätzt, weil nur Beginn und Ende der Einheit gespeichert sind. Puls ist nicht enthalten.</div>
+      <div class="row" style="margin-top:14px"><a class="btn pri" href="https://connect.garmin.com/modern/import-data" target="_blank" rel="noopener" style="text-decoration:none">Garmin Connect öffnen ↗</a>${canShareFiles() ? '<button class="btn" id="gShare">📤 Teilen (AirDrop …)</button>' : ''}</div>`);
+    if ($('#gShare')) $('#gShare').onclick = async () => { const f = new File([buildKraftFit(se)], kFitName(se), { type: 'application/octet-stream' }); try { await navigator.share({ files: [f], title: f.name }); } catch (err) { if (err && err.name !== 'AbortError') toast('Teilen nicht möglich – nutze den Download'); } };
   }
 
   /* ================= Aktionen ================= */
@@ -1025,6 +1097,8 @@
         closeGen(); render(); break; }
       case 'kuDel': { const id = t.dataset.id, n = SES().filter(s => (s.u || 'u1') === id).length;
         armBtn(t, n ? `Mit ${n} Einheiten löschen?` : 'Wirklich löschen?', () => { S.kraft = SES().filter(s => (s.u || 'u1') !== id); S.kUsers = KU().filter(x => x.id !== id); try { localStorage.removeItem(DKEY0 + '_' + id); } catch (e) { } if (CU() === id || !KU().some(x => x.id === CU())) setUser(KU()[0].id); commit(); render(); }); break; }
+      case 'kfit': kExportFit(t.dataset.id); break;
+      case 'kgar': kToGarmin(t.dataset.id); break;
       case 'histdel': armBtn(t, 'Wirklich löschen?', () => { S.kraft = SES().filter(s => s.id !== t.dataset.id); commit(); render(); }); break;
       case 'rpeEdit': { const s = SES().find(x => x.id === t.dataset.id); if (!s) break; RPEFOR = { id: s.id }; rpeSheet(s.dur || (s.rows[0] && s.rows[0].dauer_min) || 45, s.rpe ?? null, 'Anstrengung der Einheit', 'Übernehmen'); break; }
       case 'rpe': $$('#genBody .kr-rpe .btn').forEach(b => b.classList.toggle('on', b === t)); $('#genBody').dataset.rpe = t.dataset.v; $('#krRpeOk').disabled = false; auTxt(); break;
